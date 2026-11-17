@@ -6,7 +6,7 @@ set -euo pipefail
 SRC="/opt/baza1-src"        # рабочая копия репозитория
 DOCROOT="/var/www/html"     # реальный DocumentRoot сайта (проверен 17.11.2026)
 
-rsync -a --delete \
+rsync -rlptD --delete \
   --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
   --exclude='.git/' \
   --exclude='config.php' \

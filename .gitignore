@@ -1,0 +1,18 @@
+# Секреты и окружение сервера — не в репозитории
+config.php
+transport-max/client.ini
+transport-max/database.ini
+
+# Кэш и данные времени работы (в cache/ — персональные данные)
+cache/*.cache
+
+# Резервные копии и мусор
+*.bak
+*.bak-*
+*.old
+*.swp
+*.log
+
+# Системное
+.DS_Store
+Thumbs.db

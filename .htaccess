@@ -1,0 +1,22 @@
+# Защита служебных файлов портала (добавить в НАЧАЛО существующего .htaccess
+# в корне сайта; если файла нет — сохранить этот файл как .htaccess).
+#
+# Apache 2.4 (mod_authz_core). Для Apache 2.2 замените строки
+# «Require all denied» на «Order deny,allow» + «Deny from all».
+
+Options -Indexes
+
+# Конфигурация с паролями — никогда не отдавать напрямую
+<Files "config.php">
+    Require all denied
+</Files>
+
+# Служебные форматы: конфиги MAX, кэш LDAP, SQL-миграции, логи, снапшоты
+<FilesMatch "\.(ini|cache|sql|log|json|md|bak|old|swp)$">
+    Require all denied
+</FilesMatch>
+
+# Скрытые файлы (.htaccess, .git и т.п.)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

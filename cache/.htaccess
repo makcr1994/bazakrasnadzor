@@ -1,0 +1,4 @@
+# Положить в cache/.htaccess (переименовать из htaccess.txt).
+# Закрывает веб-доступ к кэшу сотрудников (ФИО, логины, email).
+# Apache 2.4; для 2.2: Order deny,allow / Deny from all.
+Require all denied

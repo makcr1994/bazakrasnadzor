@@ -1,0 +1,5 @@
+host = "localhost"
+database = "transport_requests"
+username =ЗАДАЙТЕ_ЗНАЧЕНИЕ
+password =ЗАДАЙТЕ_ЗНАЧЕНИЕ
+

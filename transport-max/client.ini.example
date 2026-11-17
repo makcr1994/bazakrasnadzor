@@ -1,0 +1,6 @@
+base_url = "https://maxbot.krasnadzor.ru"
+api_key =ЗАДАЙТЕ_ЗНАЧЕНИЕ
+employee_id_secret =ЗАДАЙТЕ_ЗНАЧЕНИЕ
+connect_timeout = 3
+timeout = 7
+log_file = "/var/log/transport-max-client.log"

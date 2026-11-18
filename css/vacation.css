@@ -1,0 +1,254 @@
+/* ===== Модуль «График отпусков» =====
+   Использует переменные темы сайта (css/style_new.css).
+   Внешних зависимостей нет: иконки — юникод, шрифт — сайта. */
+
+.vac-wrap { max-width: 1200px; margin: 0 auto; }
+
+.vac-tabs {
+    display: flex; gap: 10px; flex-wrap: wrap;
+    margin: 18px 0 22px; justify-content: center;
+}
+.vac-tab {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 999px;
+    border: 1px solid var(--accent-border);
+    background: var(--bg-card);
+    color: var(--text-light); cursor: pointer; font: inherit; font-size: .95rem;
+    transition: background .2s ease, border-color .2s ease;
+}
+.vac-tab:hover { background: var(--bg-hover); }
+.vac-tab.is-active {
+    background: var(--accent-bg);
+    border-color: var(--accent-border-hover);
+    color: var(--accent-light); font-weight: 600;
+}
+.vac-tab .vac-tab-badge {
+    background: var(--color-error); color: #fff; font-size: .75rem;
+    border-radius: 999px; padding: 1px 7px; font-weight: 700;
+}
+
+.vac-view { display: none; }
+.vac-view.is-active { display: block; }
+
+/* Сводка */
+.vac-stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 14px; margin-bottom: 22px;
+}
+.vac-stat {
+    background: var(--bg-card); border: 1px solid var(--border-card);
+    border-radius: 16px; padding: 16px 18px;
+}
+.vac-stat .vac-stat-value { font-size: 1.9rem; font-weight: 700; color: var(--text-white); }
+.vac-stat .vac-stat-label { color: var(--text-muted); font-size: .85rem; margin-top: 4px; }
+.vac-stat .vac-stat-value.vac-accent { color: var(--accent-light); }
+
+/* Карточка */
+.vac-card {
+    background: var(--bg-card); border: 1px solid var(--border-card);
+    border-radius: 16px; padding: 18px; margin-bottom: 18px;
+}
+.vac-card h3 { margin-bottom: 12px; color: var(--text-white); font-size: 1.05rem; }
+.vac-card h3 .vac-hint { color: var(--text-muted); font-weight: 400; font-size: .85rem; margin-left: 6px; }
+
+/* Сетка: легенда слева, календарь справа */
+.vac-split { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .vac-split { grid-template-columns: 1fr; } }
+
+/* Легенда коллег */
+.vac-legend { display: flex; flex-direction: column; gap: 10px; }
+.vac-legend-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 8px 10px; border-radius: 10px; cursor: default;
+}
+.vac-legend-item:hover { background: var(--bg-hover); }
+.vac-dot { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; margin-top: 3px; }
+.vac-legend-name { color: var(--text-body); font-size: .92rem; font-weight: 600; }
+.vac-legend-dep { color: var(--text-muted); font-size: .8rem; }
+.vac-legend-periods { color: var(--text-light); font-size: .82rem; margin-top: 3px; }
+.vac-legend-periods span {
+    display: inline-block; padding: 1px 8px; margin: 2px 4px 2px 0;
+    border-radius: 999px; border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+}
+.vac-legend-empty { color: var(--text-muted); font-size: .9rem; }
+
+/* Календарь года */
+.vac-year { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 1000px) { .vac-year { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) { .vac-year { grid-template-columns: 1fr; } }
+
+.vac-month {
+    background: var(--bg-card); border: 1px solid var(--border-card);
+    border-radius: 14px; padding: 10px 12px 12px;
+}
+.vac-month-name { text-align: center; font-weight: 600; color: var(--text-body); margin-bottom: 8px; }
+.vac-month table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.vac-month th {
+    font-size: .7rem; font-weight: 500; color: var(--text-muted);
+    padding: 4px 0; text-align: center;
+}
+.vac-month td { text-align: center; padding: 0; }
+.vac-day {
+    width: 100%; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center;
+    font-size: .8rem; color: var(--text-light);
+    border-radius: 8px; cursor: pointer; position: relative;
+    transition: background .12s ease;
+}
+.vac-day:hover { background: var(--bg-hover); }
+.vac-day.vac-out { visibility: hidden; }
+.vac-day.vac-weekend { color: var(--text-muted); }
+.vac-day.vac-holiday { color: var(--color-error); font-weight: 700; cursor: default; }
+.vac-day.vac-past { opacity: .35; cursor: not-allowed; }
+.vac-day.vac-owned {
+    background: var(--accent-bg-selected); color: var(--accent-light); font-weight: 700;
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.vac-day.vac-other { color: var(--text-white); font-weight: 600; }
+.vac-day.vac-overlap::after {
+    content: ''; position: absolute; top: 2px; right: 2px;
+    width: 7px; height: 7px; border-radius: 50%; background: #fbbf24;
+}
+.vac-day.vac-sel-start, .vac-day.vac-sel-end {
+    background: var(--accent); color: #0a0a14; font-weight: 800;
+}
+.vac-day.vac-sel-range {
+    background: var(--accent-bg-selected);
+    box-shadow: inset 0 0 0 1px var(--accent-border-hover);
+}
+
+/* Предупреждение пересечений */
+.vac-warning {
+    border: 1px solid rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .1);
+    color: var(--text-body); border-radius: 12px; padding: 10px 14px;
+    font-size: .9rem; margin: 10px 0; display: none;
+}
+.vac-warning.show { display: block; }
+
+/* Форма интервала */
+.vac-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.vac-field label { display: block; color: var(--text-muted); font-size: .82rem; margin-bottom: 5px; }
+.vac-field input[type="text"], .vac-field input[type="number"], .vac-field input[type="date"],
+.vac-field select, .vac-field textarea {
+    width: 100%; background: var(--bg-input); border: 1px solid var(--border-card);
+    color: var(--text-body); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: .92rem;
+}
+.vac-field textarea { min-height: 70px; resize: vertical; }
+.vac-check { display: flex; align-items: center; gap: 8px; color: var(--text-light); font-size: .9rem; }
+
+/* Кнопки */
+.vac-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--accent-border); border-radius: 10px;
+    background: var(--accent-bg); color: var(--accent-light);
+    padding: 9px 16px; font: inherit; font-size: .92rem; cursor: pointer;
+    transition: background .2s ease;
+}
+.vac-btn:hover { background: var(--accent-bg-selected); }
+.vac-btn.vac-btn-primary { background: var(--accent); color: #0a0a14; font-weight: 700; border-color: transparent; }
+.vac-btn.vac-btn-primary:hover { background: var(--accent-light); }
+.vac-btn.vac-btn-danger { background: var(--color-danger-bg); color: var(--color-error); border-color: var(--color-danger-border); }
+.vac-btn.vac-btn-ok { background: var(--color-success-bg); color: var(--color-success-dark); border-color: var(--color-success-border); }
+.vac-btn.vac-btn-sm { padding: 5px 10px; font-size: .82rem; border-radius: 8px; }
+.vac-btn:disabled { opacity: .5; cursor: not-allowed; }
+.vac-btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+/* Список интервалов */
+.vac-interval-list { display: flex; flex-direction: column; gap: 8px; }
+.vac-interval {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--bg-input); border: 1px solid var(--border-card);
+    border-radius: 12px; padding: 10px 14px;
+}
+.vac-interval .vac-int-range { color: var(--text-body); font-weight: 600; }
+.vac-interval .vac-int-days { color: var(--text-muted); font-size: .85rem; }
+.vac-interval .vac-int-bonus {
+    background: var(--accent-bg); color: var(--accent-light);
+    font-size: .78rem; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent-border);
+}
+.vac-interval .vac-int-actions { margin-left: auto; display: flex; gap: 6px; }
+.vac-interval .vac-int-replaced { color: var(--text-muted); font-size: .8rem; font-style: italic; }
+
+/* Бейджи статусов */
+.vac-badge { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; border: 1px solid transparent; }
+.vac-badge.vac-b-draft { background: var(--bg-input); color: var(--text-muted); border-color: var(--border-card); }
+.vac-badge.vac-b-submitted { background: rgba(145, 175, 247, .15); color: var(--accent-light); border-color: var(--accent-border); }
+.vac-badge.vac-b-approved { background: var(--color-success-bg); color: var(--color-success-text); border-color: var(--color-success-border); }
+.vac-badge.vac-b-returned { background: var(--color-danger-bg); color: var(--color-error); border-color: var(--color-danger-border); }
+
+/* Блок возврата */
+.vac-return-note {
+    border: 1px solid var(--color-danger-border); background: var(--color-danger-bg);
+    border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; color: var(--text-body);
+}
+.vac-return-note b { color: var(--color-error); }
+
+/* Таблицы */
+.vac-table-wrap { overflow-x: auto; }
+.vac-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.vac-table th, .vac-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border-table); }
+.vac-table th { color: var(--text-muted); font-weight: 600; font-size: .82rem; }
+.vac-table td { color: var(--text-light); }
+.vac-table tr:last-child td { border-bottom: none; }
+.vac-num { text-align: center; }
+
+/* Группы пересечений */
+.vac-group {
+    background: var(--bg-input); border: 1px solid var(--border-card);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+}
+.vac-group-head { display: flex; align-items: center; gap: 10px; }
+.vac-group-name { font-weight: 600; color: var(--text-body); }
+.vac-group-members { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vac-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--bg-option); border: 1px solid var(--border-card);
+    color: var(--text-light); border-radius: 999px; padding: 3px 10px; font-size: .84rem;
+}
+.vac-chip .vac-chip-x { cursor: pointer; color: var(--text-muted); }
+.vac-chip .vac-chip-x:hover { color: var(--color-error); }
+.vac-group-add { display: flex; gap: 8px; margin-top: 8px; }
+.vac-group-add select {
+    flex: 1; background: var(--bg-input); border: 1px solid var(--border-card);
+    color: var(--text-body); border-radius: 8px; padding: 6px 10px; font: inherit;
+}
+
+/* Модальное окно */
+.vac-modal-overlay {
+    position: fixed; inset: 0; background: var(--bg-overlay);
+    display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px;
+}
+.vac-modal-overlay.show { display: flex; }
+.vac-modal {
+    background: var(--bg-modal); border: 1px solid var(--border-card);
+    border-radius: 16px; padding: 22px; width: min(520px, 100%);
+}
+.vac-modal h3 { margin-bottom: 12px; color: var(--text-white); }
+.vac-modal textarea { width: 100%; background: var(--bg-input); border: 1px solid var(--border-card);
+    color: var(--text-body); border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 90px; resize: vertical; }
+.vac-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+
+/* Уведомления-тосты */
+.vac-toast {
+    position: fixed; top: 80px; right: 20px; z-index: 1200;
+    background: var(--bg-modal); color: var(--text-body);
+    border: 1px solid var(--accent-border); border-left: 4px solid var(--accent);
+    border-radius: 12px; padding: 12px 18px; max-width: 420px;
+    box-shadow: var(--shadow-modal); font-size: .92rem;
+    animation: vac-fade .25s ease;
+}
+.vac-toast.vac-toast-error { border-left-color: var(--color-error); }
+.vac-toast.vac-toast-ok { border-left-color: var(--color-success); }
+@keyframes vac-fade { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* Лимиты ОК */
+.vac-limit-edit { display: inline-flex; gap: 6px; align-items: center; }
+.vac-limit-edit input { width: 70px; background: var(--bg-input); border: 1px solid var(--border-card);
+    color: var(--text-body); border-radius: 8px; padding: 5px 8px; font: inherit; }
+.vac-history { color: var(--text-muted); font-size: .82rem; cursor: pointer; text-decoration: underline dotted; }
+
+/* Админ-настройки */
+.vac-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+
+/* Инфо-строка */
+.vac-info { color: var(--text-muted); font-size: .85rem; margin-top: 10px; }

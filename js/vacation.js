@@ -1,0 +1,820 @@
+/* Модуль «График отпусков» — клиент. Внешних зависимостей нет. */
+(function () {
+    'use strict';
+
+    var CSRF = '';
+    var YEAR = 0;
+    var STATE = null;
+    var MANAGER = null;
+    var HR = null;
+    var ADMIN = null;
+
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    var WD = ['пн','вт','ср','чт','пт','сб','вс'];
+    var STATUS_NAMES = { draft: 'Черновик', submitted: 'На согласовании', approved: 'Утверждён', returned: 'Возвращён' };
+    var STATUS_CLASSES = { draft: 'vac-b-draft', submitted: 'vac-b-submitted', approved: 'vac-b-approved', returned: 'vac-b-returned' };
+
+    /* ---------- утилиты ---------- */
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+    function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+    function fmtRu(iso) {
+        if (!iso) return '';
+        var p = iso.split('-');
+        return p[2] + '.' + p[1] + (p.length > 2 ? '.' + p[0] : '');
+    }
+    function fmtRange(a, b) {
+        var pa = a.split('-'), pb = b.split('-');
+        if (pa[0] === pb[0] && pa[1] === pb[1]) return pa[2] + '.' + pa[1] + '–' + pb[2] + '.' + pb[1];
+        if (pa[0] === pb[0]) return pa[2] + '.' + pa[1] + '–' + pb[2] + '.' + pb[1];
+        return fmtRu(a) + ' – ' + fmtRu(b);
+    }
+    function toast(message, kind) {
+        $all('.vac-toast').forEach(function (t) { t.remove(); });
+        var t = el('div', 'vac-toast' + (kind ? ' vac-toast-' + kind : ''), message);
+        document.body.appendChild(t);
+        setTimeout(function () { t.remove(); }, kind === 'error' ? 7000 : 4000);
+    }
+    function api(action, payload) {
+        payload = payload || {};
+        payload.action = action;
+        payload.csrf = CSRF;
+        return fetch('vacation_api.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Vacation-Request': '1' },
+            body: JSON.stringify(payload),
+        }).then(function (r) {
+            return r.json().then(function (j) {
+                if (!r.ok) { throw j; }
+                return j;
+            });
+        }).catch(function (err) {
+            if (err && err.message) { toast(err.message, 'error'); }
+            else { toast('Ошибка связи с сервером', 'error'); }
+            throw err;
+        });
+    }
+
+    /* ---------- подсчёт дней (предварительный, как на сервере: календарные минус праздники) ---------- */
+    function holidaysSet() {
+        var s = {};
+        (STATE ? Object.keys(STATE.holidays) : []).forEach(function (d) { s[d] = true; });
+        return s;
+    }
+    function countDays(start, end, hol) {
+        if (!start || !end || end < start) return 0;
+        var cur = new Date(start + 'T00:00:00');
+        var stop = new Date(end + 'T00:00:00');
+        var n = 0;
+        while (cur <= stop) {
+            var iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+            if (!hol[iso]) n++;
+            cur.setDate(cur.getDate() + 1);
+        }
+        return n;
+    }
+
+    /* ---------- календарь года ---------- */
+    /* own: [{start_date, end_date}], others: [{employee_id, start_date, end_date, request_status}], colors: {id: color} */
+    function renderYear(container, year, hol, own, others, colors, opts) {
+        opts = opts || {};
+        container.innerHTML = '';
+        var grid = el('div', 'vac-year');
+        var today = new Date();
+        var todayIso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+
+        var covered = {};  // iso -> {id: true} сотрудников
+        (others || []).forEach(function (iv) {
+            var cur = new Date(iv.start_date + 'T00:00:00');
+            var stop = new Date(iv.end_date + 'T00:00:00');
+            while (cur <= stop) {
+                var iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+                (covered[iso] = covered[iso] || {})[iv.employee_id] = true;
+                cur.setDate(cur.getDate() + 1);
+            }
+        });
+        var ownCovered = {};
+        (own || []).forEach(function (iv) {
+            var cur = new Date(iv.start_date + 'T00:00:00');
+            var stop = new Date(iv.end_date + 'T00:00:00');
+            while (cur <= stop) {
+                var iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+                ownCovered[iso] = true;
+                cur.setDate(cur.getDate() + 1);
+            }
+        });
+
+        for (var m = 0; m < 12; m++) {
+            var box = el('div', 'vac-month');
+            box.appendChild(el('div', 'vac-month-name', MONTHS[m]));
+            var table = document.createElement('table');
+            var tr = document.createElement('tr');
+            WD.forEach(function (w) { tr.appendChild(el('th', '', w)); });
+            table.appendChild(tr);
+            var first = new Date(year, m, 1);
+            var shift = (first.getDay() + 6) % 7; // пн=0
+            var daysIn = new Date(year, m + 1, 0).getDate();
+            var cells = [];
+            for (var i = 0; i < shift; i++) cells.push(null);
+            for (var d = 1; d <= daysIn; d++) cells.push(d);
+            while (cells.length % 7) cells.push(null);
+            for (var r = 0; r < cells.length / 7; r++) {
+                tr = document.createElement('tr');
+                for (var c = 0; c < 7; c++) {
+                    var td = document.createElement('td');
+                    var day = cells[r * 7 + c];
+                    if (day === null) {
+                        td.appendChild(el('span', 'vac-day vac-out', ' '));
+                    } else {
+                        var iso = year + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+                        var cls = 'vac-day';
+                        var dow = new Date(year, m, day).getDay();
+                        if (dow === 0 || dow === 6) cls += ' vac-weekend';
+                        if (hol[iso]) cls += ' vac-holiday';
+                        if (iso < todayIso) cls += ' vac-past';
+                        var span = el('span', cls, String(day));
+                        span.title = iso;
+                        if (ownCovered[iso]) span.classList.add('vac-owned');
+                        var coveredIds = covered[iso] ? Object.keys(covered[iso]) : [];
+                        if (coveredIds.length) {
+                            if (opts.solidColors !== false || coveredIds.length === 1) {
+                                var cid = coveredIds[0];
+                                span.style.background = (colors[cid] || '#888');
+                                span.style.color = '#0a0a14';
+                                span.classList.add('vac-other');
+                                if (ownCovered[iso]) span.classList.add('vac-overlap');
+                            }
+                            if (coveredIds.length > 1) span.classList.add('vac-overlap');
+                        }
+                        if (opts.onDate && !hol[iso] && iso >= todayIso) {
+                            (function (iso2) {
+                                span.addEventListener('click', function () { opts.onDate(iso2); });
+                            })(iso);
+                        }
+                        if (opts.selectedIsoStart === iso) span.classList.add('vac-sel-start');
+                        if (opts.selectedIsoEnd === iso) span.classList.add('vac-sel-end');
+                        if (opts.selectedIsoStart && opts.selectedIsoEnd && iso > opts.selectedIsoStart && iso < opts.selectedIsoEnd) span.classList.add('vac-sel-range');
+                        td.appendChild(span);
+                    }
+                    tr.appendChild(td);
+                }
+                table.appendChild(tr);
+            }
+            box.appendChild(table);
+            grid.appendChild(box);
+        }
+        container.appendChild(grid);
+    }
+
+    /* ---------- вкладки ---------- */
+    function showTab(name) {
+        $all('.vac-tab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.tab === name); });
+        $all('.vac-view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
+        if (name === 'manager') loadManager();
+        if (name === 'hr') loadHr();
+        if (name === 'admin') loadAdmin();
+    }
+
+    /* ---------- Мой график ---------- */
+    var selStart = null, selEnd = null;
+
+    function renderLegend() {
+        var box = $('#vacLegend');
+        box.innerHTML = '';
+        box.appendChild(el('h3', '', ''));
+        box.lastChild.textContent = 'Ваши коллеги (группы пересечений)';
+        if (!STATE.colleagues.length) {
+            box.appendChild(el('div', 'vac-legend-empty', 'Группы пересечений ещё не заданы руководителем.'));
+            return;
+        }
+        var list = el('div', 'vac-legend');
+        var perEmp = {};
+        STATE.colleague_intervals.forEach(function (iv) {
+            (perEmp[iv.employee_id] = perEmp[iv.employee_id] || []).push(iv);
+        });
+        STATE.colleagues.forEach(function (c) {
+            var item = el('div', 'vac-legend-item');
+            item.appendChild(el('div', 'vac-dot'));
+            item.firstChild.style.background = c.color;
+            var txt = el('div');
+            txt.appendChild(el('div', 'vac-legend-name', c.full_name));
+            txt.appendChild(el('div', 'vac-legend-dep', c.department || ''));
+            var periods = el('div', 'vac-legend-periods');
+            (perEmp[c.id] || []).forEach(function (iv) {
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date)));
+            });
+            if (!(perEmp[c.id] || []).length) {
+                periods.appendChild(el('span', '', 'нет заявок'));
+            }
+            txt.appendChild(periods);
+            item.appendChild(txt);
+            list.appendChild(item);
+        });
+        box.appendChild(list);
+    }
+
+    function renderMyCalendar() {
+        var hol = holidaysSet();
+        var own = STATE.intervals.filter(function (i) { return i.status === 'active'; });
+        var others = STATE.colleague_intervals;
+        var colors = {};
+        STATE.colleagues.forEach(function (c) { colors[c.id] = c.color; });
+        renderYear($('#vacCalendar'), YEAR, hol, own, others, colors, {
+            onDate: onDateClick,
+            selectedIsoStart: selStart,
+            selectedIsoEnd: selEnd,
+        });
+    }
+
+    function onDateClick(iso) {
+        if (!selStart || (selStart && selEnd)) {
+            selStart = iso; selEnd = null;
+        } else if (iso < selStart) {
+            selStart = iso;
+        } else {
+            selEnd = iso;
+        }
+        updatePreview();
+        renderMyCalendar();
+    }
+
+    function updatePreview() {
+        $('#fStart').value = selStart || '';
+        $('#fEnd').value = selEnd || '';
+        var hol = holidaysSet();
+        var days = selStart && selEnd ? countDays(selStart, selEnd, hol) : 0;
+        $('#fDays').textContent = selStart && selEnd ? String(days) : '—';
+        var left = STATE.me.limit - STATE.me.used;
+        $('#fLeft').textContent = selStart && selEnd ? String(Math.max(0, left - days)) : '—';
+
+        // пересечения с коллегами
+        var warn = $('#vacWarning');
+        warn.classList.remove('show');
+        warn.textContent = '';
+        if (selStart && selEnd) {
+            var msgs = [];
+            STATE.colleague_intervals.forEach(function (iv) {
+                if (iv.end_date >= selStart && iv.start_date <= selEnd) {
+                    msgs.push(iv.full_name + ': ' + fmtRange(iv.start_date, iv.end_date));
+                }
+            });
+            if (msgs.length) {
+                warn.textContent = 'Пересекается с коллегами: ' + msgs.join('; ') + '. Даты можно оставить — финальное решение за руководителем.';
+                warn.classList.add('show');
+            }
+        }
+    }
+
+    function resetSelection() {
+        selStart = null; selEnd = null;
+        updatePreview();
+        renderMyCalendar();
+    }
+
+    function renderIntervals() {
+        var box = $('#vacIntervals');
+        box.innerHTML = '';
+        var list = el('div', 'vac-interval-list');
+        var active = STATE.intervals.filter(function (i) { return i.status === 'active'; });
+        if (!active.length) {
+            list.appendChild(el('div', 'vac-legend-empty', 'Интервалы ещё не добавлены. Кликните по дате начала, затем по дате окончания в календаре.'));
+        }
+        active.forEach(function (i) {
+            var row = el('div', 'vac-interval');
+            row.appendChild(el('span', 'vac-int-range', fmtRu(i.start_date) + ' – ' + fmtRu(i.end_date)));
+            row.appendChild(el('span', 'vac-int-days', i.days + ' дн.'));
+            if (+i.bonus_requested) row.appendChild(el('span', 'vac-int-bonus', 'надбавка'));
+            if (i.employee_comment) row.appendChild(el('span', 'vac-int-days', i.employee_comment));
+            var act = el('div', 'vac-int-actions');
+            if (STATE.request && (STATE.request.status === 'draft' || STATE.request.status === 'returned')) {
+                var edit = el('button', 'vac-btn vac-btn-sm', 'Изменить');
+                edit.addEventListener('click', function () { beginEditInterval(i); });
+                var del = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Удалить');
+                del.addEventListener('click', function () {
+                    api('delete_interval', { interval_id: i.id }).then(reloadMy);
+                });
+                act.appendChild(edit); act.appendChild(del);
+            } else {
+                var replace = el('button', 'vac-btn vac-btn-sm', 'Заменить период');
+                replace.title = 'Замена конкретного периода: новые даты пройдут согласование заново';
+                replace.addEventListener('click', function () { beginEditInterval(i); });
+                var cancel = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Отозвать период');
+                cancel.addEventListener('click', function () {
+                    if (confirm('Отозвать этот период? Заявка снова встанет на согласование.')) {
+                        api('cancel_interval', { interval_id: i.id }).then(reloadMy);
+                    }
+                });
+                act.appendChild(replace); act.appendChild(cancel);
+            }
+            row.appendChild(act);
+            list.appendChild(row);
+        });
+        STATE.intervals.filter(function (i) { return i.status !== 'active'; }).forEach(function (i) {
+            var row = el('div', 'vac-interval');
+            row.appendChild(el('span', 'vac-int-range', fmtRu(i.start_date) + ' – ' + fmtRu(i.end_date)));
+            row.appendChild(el('span', 'vac-int-replaced', i.status === 'replaced' ? 'заменён' : 'отозван'));
+            list.appendChild(row);
+        });
+        box.appendChild(list);
+    }
+
+    function beginEditInterval(i) {
+        selStart = i.start_date; selEnd = i.end_date;
+        $('#fBonus').checked = +i.bonus_requested === 1;
+        $('#fComment').value = i.employee_comment || '';
+        $('#fEditId').value = i.id;
+        $('#vacFormTitle').textContent = 'Изменение интервала';
+        $('#vacAddBtn').textContent = 'Сохранить интервал';
+        $('#vacCancelEdit').style.display = '';
+        updatePreview();
+        renderMyCalendar();
+    }
+
+    function resetEdit() {
+        $('#fEditId').value = '';
+        $('#fBonus').checked = false;
+        $('#fComment').value = '';
+        $('#vacFormTitle').textContent = 'Выбор интервала';
+        $('#vacAddBtn').textContent = 'Добавить интервал';
+        $('#vacCancelEdit').style.display = 'none';
+        resetSelection();
+    }
+
+    function addOrSaveInterval() {
+        var editId = $('#fEditId').value;
+        var payload = {
+            start_date: selStart || '',
+            end_date: selEnd || '',
+            bonus_requested: $('#fBonus').checked,
+            comment: $('#fComment').value.trim(),
+        };
+        if (!payload.start_date || !payload.end_date) { toast('Выберите даты интервала в календаре', 'error'); return; }
+        var p = editId
+            ? api('update_interval', Object.assign({ interval_id: editId }, payload))
+            : api('add_interval', payload);
+        p.then(function (r) {
+            if (r.ok) {
+                if (r.resubmitted) toast('Период заменён: график снова на согласовании у руководителя', 'ok');
+                resetEdit();
+                reloadMy();
+            } else if (r.message) {
+                toast(r.message, 'error');
+            }
+        }).catch(function () {});
+    }
+
+    function submitRequest(force) {
+        api('submit', { force: force ? 1 : 0 }).then(function (r) {
+            if (r.ok) {
+                toast('График отправлен на согласование руководителю', 'ok');
+                reloadMy();
+            } else if (r.need_confirm) {
+                if (confirm(r.message)) { submitRequest(true); }
+            } else if (r.message) {
+                toast(r.message, 'error');
+            }
+        }).catch(function () {});
+    }
+
+    function renderStats() {
+        $('#stLimit').textContent = STATE.me.limit;
+        $('#stUsed').textContent = STATE.me.used;
+        $('#stLeft').textContent = STATE.me.left;
+        var st = STATE.request ? STATE.request.status : 'draft';
+        var b = $('#stStatus');
+        b.textContent = STATUS_NAMES[st] || 'Черновик';
+        b.className = 'vac-badge ' + (STATUS_CLASSES[st] || 'vac-b-draft');
+
+        var note = $('#vacReturnNote');
+        if (STATE.request && STATE.request.status === 'returned' && STATE.request.manager_comment) {
+            $('#vacReturnText').textContent = 'Комментарий руководителя: «' + STATE.request.manager_comment + '»' +
+                (STATE.request.reviewed_by ? ' — ' + STATE.request.reviewed_by : '');
+            note.style.display = '';
+        } else {
+            note.style.display = 'none';
+        }
+
+        var info = $('#vacWindowInfo');
+        info.textContent = 'Распределение до ' + fmtRu(STATE.settings.collect_deadline) +
+            ' · ознакомление до ' + fmtRu(STATE.settings.sign_deadline) +
+            (STATE.settings.collect_open ? '' : ' · окно планирования закрыто: доступно только изменение конкретных периодов');
+        $('#vacAddBtn').disabled = !STATE.settings.collect_open && !(STATE.request && STATE.request.status === 'returned');
+    }
+
+    function reloadMy() {
+        return loadState().then(function () { renderMy(); });
+    }
+
+    function renderMy() {
+        renderStats();
+        renderLegend();
+        renderMyCalendar();
+        renderIntervals();
+    }
+
+    /* ---------- Согласование (начальник) ---------- */
+    function loadManager() {
+        api('manager_state').then(function (d) {
+            MANAGER = d;
+            renderManager();
+        }).catch(function () {});
+    }
+
+    function renderManager() {
+        var d = MANAGER;
+        $('#mgrDep').textContent = d.department;
+        var total = d.employees.length;
+        var approved = d.employees.filter(function (e) { return e.status === 'approved'; }).length;
+        var submitted = d.employees.filter(function (e) { return e.status === 'submitted'; }).length;
+        var returned = d.employees.filter(function (e) { return e.status === 'returned'; }).length;
+        $('#mgrStats').innerHTML = '';
+        var stats = [[total, 'сотрудников в отделе'], [approved, 'утверждено графиков'], [submitted, 'на согласовании'], [returned, 'требуют решения']];
+        stats.forEach(function (s) {
+            var c = el('div', 'vac-stat');
+            c.appendChild(el('div', 'vac-stat-value vac-accent', String(s[0])));
+            c.appendChild(el('div', 'vac-stat-label', s[1]));
+            $('#mgrStats').appendChild(c);
+        });
+
+        // таблица
+        var tb = $('#mgrTable tbody');
+        tb.innerHTML = '';
+        d.employees.forEach(function (e) {
+            var tr = document.createElement('tr');
+            var td;
+            td = document.createElement('td'); td.textContent = e.full_name; tr.appendChild(td);
+            td = document.createElement('td'); td.textContent = e.position || '—'; tr.appendChild(td);
+            td = document.createElement('td'); td.textContent = e.limit; tr.appendChild(td);
+            td = document.createElement('td'); td.textContent = e.used; tr.appendChild(td);
+            td = document.createElement('td'); td.textContent = e.has_bonus ? '✓' : ''; tr.appendChild(td);
+            td = document.createElement('td');
+            var b = el('span', 'vac-badge ' + (STATUS_CLASSES[e.status] || 'vac-b-draft'), e.status ? STATUS_NAMES[e.status] : '—');
+            td.appendChild(b); tr.appendChild(td);
+            td = document.createElement('td');
+            if (e.status === 'submitted') {
+                var ok = el('button', 'vac-btn vac-btn-sm vac-btn-ok', 'Утвердить');
+                ok.addEventListener('click', function () {
+                    api('approve', { employee_id: e.id }).then(function (r) {
+                        if (r.ok) { toast('График утверждён', 'ok'); loadManager(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                var back = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Вернуть');
+                back.addEventListener('click', function () { openReturnModal(e); });
+                td.appendChild(ok); td.appendChild(document.createTextNode(' ')); td.appendChild(back);
+            } else if (e.status === 'returned') {
+                td.textContent = 'ожидает доработки';
+            } else if (e.status === 'approved') {
+                td.textContent = '✓';
+            } else {
+                td.textContent = '— ожидает отправки —';
+            }
+            tr.appendChild(td);
+            tb.appendChild(tr);
+        });
+
+        // сводный календарь
+        var colors = {};
+        d.employees.forEach(function (e) { colors[e.id] = (STATE && STATE.colleagues.find(function (c) { return c.id === e.id; }) || {}).color; });
+        // цвета по id детерминированы — считаем сами
+        d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
+        renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], d.intervals, colors, { solidColors: true });
+
+        renderGroups(d);
+    }
+
+    function holidaysSetFrom(list) {
+        var s = {};
+        (list || []).forEach(function (h) { s[h.holiday_date] = h.title; });
+        return s;
+    }
+
+    var PALETTE = ['#91aff7', '#f7a8c4', '#a8f7c8', '#f7e0a8', '#c8a8f7', '#a8d4f7', '#f7b8a8', '#b8f7a8', '#f7a8f7', '#a8f7ef', '#e0f7a8', '#f7d4a8'];
+    function paletteFor(id) { return PALETTE[id % PALETTE.length]; }
+
+    function renderGroups(d) {
+        var box = $('#mgrGroups');
+        box.innerHTML = '';
+        var select = $('#grpEmployee');
+        select.innerHTML = '';
+        d.employees.forEach(function (e) {
+            var o = document.createElement('option');
+            o.value = e.id; o.textContent = e.full_name;
+            select.appendChild(o);
+        });
+        d.groups.forEach(function (g) {
+            var card = el('div', 'vac-group');
+            var head = el('div', 'vac-group-head');
+            head.appendChild(el('span', 'vac-group-name', g.name));
+            var del = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Удалить группу');
+            del.addEventListener('click', function () {
+                if (confirm('Удалить группу «' + g.name + '»?')) {
+                    api('group_delete', { group_id: g.id }).then(function () { loadManager(); });
+                }
+            });
+            head.appendChild(del);
+            card.appendChild(head);
+            var mem = el('div', 'vac-group-members');
+            if (!g.members.length) mem.appendChild(el('span', 'vac-legend-empty', 'пусто'));
+            g.members.forEach(function (m) {
+                var chip = el('span', 'vac-chip', m.full_name);
+                var x = el('span', 'vac-chip-x', '✕');
+                x.addEventListener('click', function () {
+                    api('group_remove_member', { member_id: m.id }).then(function () { loadManager(); });
+                });
+                chip.appendChild(x);
+                mem.appendChild(chip);
+            });
+            card.appendChild(mem);
+            var add = el('div', 'vac-group-add');
+            add.appendChild(select.cloneNode(true));
+            var btn = el('button', 'vac-btn vac-btn-sm', '＋');
+            btn.addEventListener('click', function () {
+                var sel = add.querySelector('select');
+                api('group_add_member', { group_id: g.id, employee_id: sel.value }).then(function (r) {
+                    if (r.ok) loadManager();
+                    else if (r.message) toast(r.message, 'error');
+                });
+            });
+            add.appendChild(btn);
+            card.appendChild(add);
+            box.appendChild(card);
+        });
+    }
+
+    $('#grpNew').addEventListener('click', function () {
+        var name = $('#grpName').value.trim();
+        if (!name) { toast('Введите название группы', 'error'); return; }
+        api('group_create', { name: name }).then(function () {
+            $('#grpName').value = '';
+            loadManager();
+        }).catch(function () {});
+    });
+
+    function openReturnModal(e) {
+        $('#retEmployee').value = e.id;
+        $('#retName').textContent = e.full_name;
+        $('#retComment').value = '';
+        $('#vacReturnModal').classList.add('show');
+        $('#retComment').focus();
+    }
+    $('#retCancel').addEventListener('click', function () { $('#vacReturnModal').classList.remove('show'); });
+    $('#retSubmit').addEventListener('click', function () {
+        var comment = $('#retComment').value.trim();
+        if (!comment) { toast('Комментарий обязателен', 'error'); return; }
+        api('return', { employee_id: $('#retEmployee').value, comment: comment }).then(function (r) {
+            $('#vacReturnModal').classList.remove('show');
+            if (r.ok) { toast('График возвращён сотруднику', 'ok'); loadManager(); }
+            else if (r.message) toast(r.message, 'error');
+        }).catch(function () {});
+    });
+
+    /* ---------- Отдел кадров ---------- */
+    function loadHr() {
+        api('hr_state').then(function (d) {
+            HR = d;
+            $('#hrYear').textContent = d.year;
+            var tb = $('#hrTable tbody');
+            tb.innerHTML = '';
+            d.approved.forEach(function (a, idx) {
+                var tr = document.createElement('tr');
+                var td;
+                td = document.createElement('td'); td.textContent = idx + 1; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.full_name; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.department || '—'; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.periods || '—'; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.total_days; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.reviewed_by || ''; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = 'патч 2'; tr.appendChild(td);
+                tb.appendChild(tr);
+            });
+            if (!d.approved.length) {
+                tb.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted)">Утверждённых графиков пока нет</td></tr>';
+            }
+            // редактор лимитов
+            var lb = $('#hrLimits tbody');
+            lb.innerHTML = '';
+            d.employees.forEach(function (e) {
+                var tr = document.createElement('tr');
+                var td;
+                td = document.createElement('td'); td.textContent = e.full_name; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = e.department || '—'; tr.appendChild(td);
+                td = document.createElement('td');
+                var wrap = el('div', 'vac-limit-edit');
+                var inp = el('input');
+                inp.type = 'text'; inp.value = e.personal_limit === null ? '' : e.personal_limit;
+                inp.placeholder = 'базовый';
+                wrap.appendChild(inp);
+                var btn = el('button', 'vac-btn vac-btn-sm', 'Задать');
+                btn.addEventListener('click', function () {
+                    var v = inp.value.trim();
+                    if (v === '') { toast('Введите значение или очистите для базового', 'error'); return; }
+                    var reason = prompt('Причина изменения лимита (необязательно):') || '';
+                    api('set_limit', { employee_id: e.id, limit: v, reason: reason }).then(function (r) {
+                        if (r.ok) { toast('Лимит обновлён', 'ok'); loadHr(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                wrap.appendChild(btn);
+                td.appendChild(wrap);
+                tr.appendChild(td);
+                td = document.createElement('td');
+                var hist = el('span', 'vac-history', 'история');
+                hist.addEventListener('click', function () { showLimitHistory(e); });
+                td.appendChild(hist);
+                tr.appendChild(td);
+                lb.appendChild(tr);
+            });
+        }).catch(function () {});
+    }
+
+    function showLimitHistory(e) {
+        api('limit_history', { employee_id: e.id }).then(function (d) {
+            var lines = d.history.map(function (h) {
+                return (h.created_at || '').slice(0, 16).replace('T', ' ') + ' — ' +
+                    (h.old_limit === null ? 'базовый' : h.old_limit) + ' → ' + h.new_limit +
+                    ' (' + h.changed_by + (h.reason ? ', ' + h.reason : '') + ')';
+            });
+            openModalText('История лимитов — ' + e.full_name, lines.length ? lines.join('\n') : 'Изменений не было.');
+        }).catch(function () {});
+    }
+
+    $('#hrExport').addEventListener('click', function () {
+        if (!HR) return;
+        var rows = [['№', 'ФИО', 'Отдел', 'Периоды отпуска', 'Всего дней', 'Утвердил']];
+        HR.approved.forEach(function (a, i) {
+            rows.push([i + 1, a.full_name, a.department, a.periods, a.total_days, a.reviewed_by]);
+        });
+        var csv = '\ufeff' + rows.map(function (r) {
+            return r.map(function (v) { return '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(';');
+        }).join('\r\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'vacations_' + HR.year + '.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+    });
+
+    /* ---------- Админ ---------- */
+    function loadAdmin() {
+        api('admin_state').then(function (d) {
+            ADMIN = d;
+            $('#aYear').value = d.settings.year;
+            $('#aLimit').value = d.settings.default_limit;
+            $('#aCollect').value = d.settings.collect_deadline || '';
+            $('#aSign').value = d.settings.sign_deadline || '';
+            $('#aRemind').value = d.settings.remind_days;
+            $('#aOpen').checked = +d.settings.collect_open === 1;
+
+            var hb = $('#aHolidays');
+            hb.innerHTML = '';
+            d.holidays.forEach(function (h) {
+                var li = el('li', '', fmtRu(h.holiday_date) + ' — ' + h.title + ' ');
+                var x = el('button', 'vac-btn vac-btn-sm vac-btn-danger', '✕');
+                x.addEventListener('click', function () {
+                    api('holiday_delete', { id: h.id }).then(loadAdmin);
+                });
+                li.appendChild(x);
+                hb.appendChild(li);
+            });
+
+            var tb = $('#aEmployees tbody');
+            tb.innerHTML = '';
+            d.employees.forEach(function (e) {
+                var tr = document.createElement('tr');
+                var td;
+                td = document.createElement('td'); td.textContent = e.full_name; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = e.login; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = e.department || '—'; tr.appendChild(td);
+                td = document.createElement('td');
+                var m = el('input'); m.type = 'checkbox'; m.checked = +e.is_manager === 1;
+                m.addEventListener('change', function () { saveEmployeeFlags(e.id, m.checked, hrBox.checked); });
+                td.appendChild(m); tr.appendChild(td);
+                td = document.createElement('td');
+                var hrBox = el('input'); hrBox.type = 'checkbox'; hrBox.checked = +e.is_hr === 1;
+                hrBox.addEventListener('change', function () { saveEmployeeFlags(e.id, m.checked, hrBox.checked); });
+                td.appendChild(hrBox); tr.appendChild(td);
+                tb.appendChild(tr);
+            });
+
+            var nb = $('#aNotifications');
+            nb.innerHTML = '';
+            d.notifications.forEach(function (n) {
+                var tr = document.createElement('tr');
+                var td;
+                td = document.createElement('td'); td.textContent = (n.created_at || '').slice(0, 16).replace('T', ' '); tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = (n.full_name || n.recipient_login); tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = n.type + ' · ' + n.channel; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = n.subject; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = n.status; tr.appendChild(td);
+                nb.appendChild(tr);
+            });
+            if (!d.notifications.length) nb.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted)">Пока пусто (отправка писем и уведомлений MAX — патч 2)</td></tr>';
+        }).catch(function () {});
+    }
+
+    function saveEmployeeFlags(id, isManager, isHr) {
+        api('employee_update', { employee_id: id, is_manager: isManager, is_hr: isHr })
+            .then(function (r) { if (r.ok) toast('Права сотрудника обновлены', 'ok'); })
+            .catch(function () {});
+    }
+
+    $('#aSave').addEventListener('click', function () {
+        api('settings_save', {
+            year: $('#aYear').value,
+            default_limit: $('#aLimit').value,
+            collect_deadline: $('#aCollect').value,
+            sign_deadline: $('#aSign').value,
+            remind_days: $('#aRemind').value,
+            collect_open: $('#aOpen').checked,
+        }).then(function (r) {
+            if (r.ok) { toast('Настройки сохранены', 'ok'); loadAdmin(); }
+        }).catch(function () {});
+    });
+
+    $('#aHolidayAdd').addEventListener('click', function () {
+        api('holiday_add', { date: $('#aHolidayDate').value, title: $('#aHolidayTitle').value })
+            .then(function (r) {
+                if (r.ok) { $('#aHolidayDate').value = ''; $('#aHolidayTitle').value = ''; loadAdmin(); }
+                else if (r.message) toast(r.message, 'error');
+            }).catch(function () {});
+    });
+
+    $('#aUploadBtn').addEventListener('click', function () {
+        var f = $('#aUploadFile').files[0];
+        if (!f) { toast('Выберите файл Excel или CSV', 'error'); return; }
+        var fd = new FormData();
+        fd.append('csrf', CSRF);
+        fd.append('file', f);
+        fetch('vacation_upload.php', { method: 'POST', body: fd })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.ok) {
+                    toast('Загружено сотрудников: ' + d.loaded + (d.not_in_ldap ? ', не найдены в LDAP: ' + d.not_in_ldap : ''), 'ok');
+                    loadAdmin();
+                } else {
+                    toast(d.message || 'Ошибка загрузки', 'error');
+                }
+            }).catch(function () { toast('Ошибка загрузки файла', 'error'); });
+    });
+
+    /* ---------- модалка текста ---------- */
+    function openModalText(title, text) {
+        $('#modalInfoTitle').textContent = title;
+        $('#modalInfoText').textContent = text;
+        $('#vacInfoModal').classList.add('show');
+    }
+    $('#infoClose').addEventListener('click', function () { $('#vacInfoModal').classList.remove('show'); });
+
+    /* ---------- привязки кнопок ---------- */
+    $('#vacAddBtn').addEventListener('click', addOrSaveInterval);
+    $('#vacCancelEdit').addEventListener('click', resetEdit);
+    $('#vacSubmitBtn').addEventListener('click', function () { submitRequest(false); });
+
+    /* ---------- состояние и запуск ---------- */
+    function loadState() {
+        return api('state').then(function (d) {
+            STATE = d;
+            CSRF = d.csrf;
+            YEAR = d.settings.year;
+            // заголовок страницы
+            $('#vacYearTitle').textContent = 'График отпусков на ' + YEAR + ' год';
+            var tabs = $('#vacTabs');
+            tabs.innerHTML = '';
+            var my = el('button', 'vac-tab', '👤 Мой график');
+            my.dataset.tab = 'my';
+            tabs.appendChild(my);
+            if (d.roles.is_manager || d.roles.is_admin) {
+                var mg = el('button', 'vac-tab', '✅ Согласование');
+                mg.dataset.tab = 'manager';
+                tabs.appendChild(mg);
+            }
+            if (d.roles.is_hr || d.roles.is_admin) {
+                var hr = el('button', 'vac-tab', '🗂 Отдел кадров');
+                hr.dataset.tab = 'hr';
+                tabs.appendChild(hr);
+            }
+            if (d.roles.is_admin) {
+                var ad = el('button', 'vac-tab', '⚙ Настройки');
+                ad.dataset.tab = 'admin';
+                tabs.appendChild(ad);
+            }
+            $all('.vac-tab').forEach(function (t) {
+                t.addEventListener('click', function () { showTab(t.dataset.tab); });
+            });
+        });
+    }
+
+    loadState().then(function () {
+        renderMy();
+        showTab('my');
+    }).catch(function () {
+        document.body.insertAdjacentHTML('afterbegin', '<div class="vac-toast vac-toast-error">Не удалось загрузить модуль. Обратитесь к администратору.</div>');
+    });
+})();

@@ -223,6 +223,13 @@
             <span class="card-count"><i class="fas fa-file-lines"></i> 3 документа</span>
           </a>
 
+          <a class="section-card" href="vacation.php">
+            <div class="card-icon"><i class="fas fa-umbrella-beach"></i></div>
+            <h2>График отпусков</h2>
+            <p>Распределение дней отпуска, согласование руководителем, витрина отдела кадров</p>
+            <span class="card-count"><i class="fas fa-calendar-days"></i> Планирование года</span>
+          </a>
+
           <a class="section-card" href="#kadry">
             <div class="card-icon"><i class="fas fa-briefcase"></i></div>
             <h2>Шаблоны кадровых заявлений</h2>

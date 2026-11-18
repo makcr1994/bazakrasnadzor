@@ -63,6 +63,7 @@ $vacCsrf = csrf_token();
             <b>График возвращён на доработку.</b> <span id="vacReturnText"></span>
           </div>
 
+          <div class="vac-my-grid">
           <div class="vac-card">
             <h3>Календарь <span class="vac-hint" id="vacWindowInfo"></span></h3>
             <div class="vac-split">
@@ -74,6 +75,7 @@ $vacCsrf = csrf_token();
             </div>
           </div>
 
+          <div class="vac-side">
           <div class="vac-card">
             <h3 id="vacFormTitle">Выбор интервала</h3>
             <div class="vac-warning" id="vacWarning"></div>
@@ -106,6 +108,7 @@ $vacCsrf = csrf_token();
             <div class="vac-btn-row">
               <button type="button" class="vac-btn vac-btn-primary" id="vacSubmitBtn">Отправить на согласование →</button>
             </div>
+          </div>
           </div>
         </section>
 

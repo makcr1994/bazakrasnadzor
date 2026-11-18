@@ -257,3 +257,11 @@
 
 /* Инфо-строка */
 .vac-info { color: var(--text-muted); font-size: .85rem; margin-top: 10px; }
+
+/* Широкие экраны: календарь в 4–5 колонок, чтобы клетки не разрастались */
+@media (min-width: 1500px) {
+    .vac-year { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 2100px) {
+    .vac-year { grid-template-columns: repeat(5, 1fr); }
+}

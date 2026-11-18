@@ -2284,3 +2284,29 @@ select option:checked {
         padding: 4px 8px;
     }
 }
+
+/* ===== ФУЛЛ-ШИРИНА (переопределение от 18.11.2026) ===== */
+/* Контент тянется на всю ширину окна; на очень широких мониторах — разумный предел */
+.container {
+    max-width: none;
+    padding: 0 24px;
+}
+.transport-container,
+.sotrud-container,
+.results-container {
+    max-width: none;
+}
+@media (min-width: 2200px) {
+    .container,
+    .transport-container,
+    .sotrud-container,
+    .results-container {
+        max-width: 2000px;
+        margin: 0 auto;
+    }
+}
+@media (max-width: 768px) {
+    .container {
+        padding: 0 20px;
+    }
+}

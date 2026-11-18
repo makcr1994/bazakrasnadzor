@@ -10,7 +10,7 @@ rsync -rlptD --delete \
   --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
   --exclude='.git/' \
   --exclude='config.php' \
-  --exclude='cache/' \
+  --exclude='cache/' --exclude='doc-ack/' \
   --exclude='*.ini' \
   --exclude='*.example' \
   --exclude='scripts/' \

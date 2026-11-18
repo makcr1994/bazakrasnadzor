@@ -16,7 +16,7 @@ final class VacationRepository
         '#e0f7a8', '#f7d4a8',
     ];
 
-    private PDO $db;
+    private $db;
 
     public function __construct(PDO $db)
     {
@@ -463,7 +463,10 @@ final class VacationRepository
         $stmt->execute();
         $members = $stmt->fetchAll();
         foreach ($groups as &$g) {
-            $g['members'] = array_values(array_filter($members, fn($m) => (int)$m['group_id'] === (int)$g['id']));
+            $membersForGroup = array_filter($members, function ($m) use ($g) {
+                return (int)$m['group_id'] === (int)$g['id'];
+            });
+            $g['members'] = array_values($membersForGroup);
         }
         unset($g);
         return $groups;

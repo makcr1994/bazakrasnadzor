@@ -145,7 +145,12 @@ function vacation_ldap_map(): array
     return $map;
 }
 
-function vacation_bool(mixed $v): bool
+function vacation_ends_with(string $haystack, string $needle): bool
+{
+    return substr($haystack, -strlen($needle)) === $needle;
+}
+
+function vacation_bool($v): bool
 {
     $v = mb_strtolower(trim((string)$v), 'UTF-8');
     return in_array($v, ['1', 'да', 'yes', 'true', 'руководитель'], true);
@@ -153,9 +158,9 @@ function vacation_bool(mixed $v): bool
 
 try {
     $name = strtolower((string)($_FILES['file']['name'] ?? ''));
-    if (str_ends_with($name, '.xlsx')) {
+    if (vacation_ends_with($name, '.xlsx')) {
         $rows = vacation_xlsx_rows($_FILES['file']['tmp_name']);
-    } elseif (str_ends_with($name, '.csv') || str_ends_with($name, '.txt')) {
+    } elseif (vacation_ends_with($name, '.csv') || vacation_ends_with($name, '.txt')) {
         $rows = vacation_csv_rows($_FILES['file']['tmp_name']);
     } else {
         throw new RuntimeException('Поддерживаются файлы .xlsx и .csv (UTF-8).');

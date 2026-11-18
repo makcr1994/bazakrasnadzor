@@ -207,6 +207,15 @@ try {
                 $ids[] = (int)$e['id'];
                 $r2 = $repo->findRequest((int)$e['id'], $year);
                 $used = $r2 ? $repo->activeIntervalDays((int)$r2['id']) : 0;
+                $hasBonus = false;
+                if ($r2) {
+                    foreach ($repo->intervalsOf((int)$r2['id']) as $iv) {
+                        if ((int)$iv['bonus_requested'] === 1) {
+                            $hasBonus = true;
+                            break;
+                        }
+                    }
+                }
                 $rows[] = [
                     'id' => (int)$e['id'],
                     'full_name' => $e['full_name'],
@@ -216,8 +225,7 @@ try {
                     'status' => $r2 ? $r2['status'] : null,
                     'manager_comment' => $r2 ? $r2['manager_comment'] : null,
                     'reviewed_by' => $r2 ? $r2['reviewed_by'] : null,
-                    'has_bonus' => $r2 ? ($repo->intervalsOf((int)$r2['id']) !== [] &&
-                        in_array(1, array_map(fn($i) => (int)$i['bonus_requested'], $repo->intervalsOf((int)$r2['id'])), true)) : false,
+                    'has_bonus' => $hasBonus,
                 ];
             }
             // черновики сотрудников отдела тоже видны руководителю — для сводного календаря

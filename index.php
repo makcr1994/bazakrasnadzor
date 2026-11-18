@@ -278,16 +278,6 @@ if ($pdo !== null) {
                     </div>
                 </a>
                 
-                <a href="vacation.php" class="card">
-                    <div class="card-icon"><i class="fas fa-umbrella-beach"></i></div>
-                    <h3>График отпусков</h3>
-                    <p>Распределение дней и согласование</p>
-                    <div class="card-footer">
-                        <span class="card-badge">Планирование</span>
-                        <span class="card-arrow"><i class="fas fa-arrow-right"></i></span>
-                    </div>
-                </a>
-
                 <a href="testirovanie.php" class="card card-test" id="testCard">
                     <div class="card-icon"><i class="fas fa-clipboard-list"></i></div>
                     <h3>Тестирование</h3>

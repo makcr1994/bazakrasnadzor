@@ -120,14 +120,6 @@
       align-items: start;
     }
 
-    /* На широких экранах расширяем рабочую область раздела за пределы
-       контейнера, чтобы схема и документы занимали больше места */
-    @media (min-width: 1200px) {
-      .section-split {
-        width: calc(100% + 320px);
-        margin-left: -160px;
-      }
-    }
 
     .scheme-panel {
       position: sticky;

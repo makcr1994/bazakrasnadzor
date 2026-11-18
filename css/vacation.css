@@ -2,7 +2,7 @@
    Использует переменные темы сайта (css/style_new.css).
    Внешних зависимостей нет: иконки — юникод, шрифт — сайта. */
 
-.vac-wrap { max-width: 1200px; margin: 0 auto; }
+.vac-wrap { max-width: none; }
 
 .vac-tabs {
     display: flex; gap: 10px; flex-wrap: wrap;

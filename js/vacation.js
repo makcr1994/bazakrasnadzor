@@ -2,7 +2,7 @@
 (function () {
     'use strict';
 
-    var CSRF = '';
+    var CSRF = (window.VAC_CSRF || '');
     var YEAR = 0;
     var STATE = null;
     var MANAGER = null;

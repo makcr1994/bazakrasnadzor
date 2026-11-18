@@ -243,6 +243,7 @@ $vacCsrf = csrf_token();
     </div>
   </div>
 
+  <script>window.VAC_CSRF = <?php echo json_encode($vacCsrf); ?>;</script>
   <script src="js/vacation.js"></script>
 </body>
 </html>

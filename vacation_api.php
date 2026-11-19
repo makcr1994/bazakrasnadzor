@@ -394,10 +394,22 @@ try {
                     'personal_limit' => $e['personal_limit'] === null ? null : (int)$e['personal_limit'],
                 ];
             }
+            $transfers = [];
+            foreach ($repo->transfersForHr($year) as $t) {
+                $transfers[] = [
+                    'request_id' => (int)$t['request_id'],
+                    'full_name' => $t['full_name'],
+                    'department' => $t['department'],
+                    'periods' => $t['periods'],
+                    'total_days' => (int)$t['total_days'],
+                    'manager_approved_by' => $t['manager_approved_by'],
+                ];
+            }
             vacation_response(200, [
                 'ok' => true,
                 'year' => $year,
                 'approved' => $rows,
+                'transfers' => $transfers,
                 'employees' => $emps,
                 'csrf' => csrf_token(),
             ]);
@@ -422,6 +434,22 @@ try {
             vacation_response(200, $repo->setLimit(
                 vacation_id($payload, 'employee_id'), $limit, $employee['login'],
                 (string)($payload['reason'] ?? '')
+            ));
+        }
+
+        case 'hr_transfer_approve': {
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только отделу кадров.']);
+            }
+            vacation_response(200, $repo->hrTransferApprove(vacation_id($payload, 'request_id'), $employee['login']));
+        }
+
+        case 'hr_transfer_return': {
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только отделу кадров.']);
+            }
+            vacation_response(200, $repo->hrTransferReturn(
+                vacation_id($payload, 'request_id'), $employee['login'], (string)($payload['comment'] ?? '')
             ));
         }
 

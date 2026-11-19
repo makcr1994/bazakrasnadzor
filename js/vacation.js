@@ -11,8 +11,8 @@
 
     var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
     var WD = ['пн','вт','ср','чт','пт','сб','вс'];
-    var STATUS_NAMES = { draft: 'Черновик', submitted: 'На согласовании', approved: 'Утверждён', returned: 'Возвращён' };
-    var STATUS_CLASSES = { draft: 'vac-b-draft', submitted: 'vac-b-submitted', approved: 'vac-b-approved', returned: 'vac-b-returned' };
+    var STATUS_NAMES = { draft: 'Черновик', submitted: 'На согласовании', approved: 'Утверждён', returned: 'Возвращён', transfer_pending: 'Перенос на согласовании', hr_review: 'На подтверждении у ОК' };
+    var STATUS_CLASSES = { draft: 'vac-b-draft', submitted: 'vac-b-submitted', approved: 'vac-b-approved', returned: 'vac-b-returned', transfer_pending: 'vac-b-returned', hr_review: 'vac-b-submitted' };
 
     /* ---------- утилиты ---------- */
     function $(sel, root) { return (root || document).querySelector(sel); }
@@ -336,6 +336,14 @@
             notice.setAttribute('download', '');
             notice.title = 'Скачать уведомление о времени начала отпуска для печати';
             act.appendChild(notice);
+            var reqStatus = STATE.request ? STATE.request.status : null;
+            if (reqStatus === 'transfer_pending' || reqStatus === 'hr_review') {
+                var tr = el('a', 'vac-btn vac-btn-sm', 'Документ о переносе (DOCX)');
+                tr.href = 'vacation_doc.php?interval_id=' + i.id + '&doc_type=transfer';
+                tr.setAttribute('download', '');
+                tr.title = 'Скачать документ о переносе отпуска: распечатайте, подпишите и согласуйте с руководителем';
+                act.appendChild(tr);
+            }
             row.appendChild(act);
             list.appendChild(row);
         });
@@ -411,6 +419,8 @@
             }
         }).catch(function () {});
     }
+
+    $('#hrTransferRefresh').addEventListener('click', loadHr);
 
     function submitRequest(force) {
         api('submit', { force: force ? 1 : 0 }).then(function (r) {
@@ -532,6 +542,19 @@
                 var back = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Вернуть');
                 back.addEventListener('click', function () { openReturnModal(e); });
                 td.appendChild(ok); td.appendChild(document.createTextNode(' ')); td.appendChild(back);
+            } else if (e.status === 'transfer_pending') {
+                var ok2 = el('button', 'vac-btn vac-btn-sm vac-btn-ok', 'Согласовать перенос');
+                ok2.addEventListener('click', function () {
+                    api('approve', { employee_id: e.id }).then(function (r) {
+                        if (r.ok) { toast('Перенос согласован: ушёл на подтверждение в отдел кадров', 'ok'); loadManager(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                var back2 = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Вернуть');
+                back2.addEventListener('click', function () { openReturnModal(e); });
+                td.appendChild(ok2); td.appendChild(document.createTextNode(' ')); td.appendChild(back2);
+            } else if (e.status === 'hr_review') {
+                td.textContent = 'на подтверждении у отдела кадров';
             } else if (e.status === 'returned') {
                 td.textContent = 'ожидает доработки';
             } else if (e.status === 'approved') {
@@ -569,7 +592,7 @@
                 var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
                 return (st ? st + ' · ' : '') + name + (+iv.bonus_requested ? ' · ★ надбавка' : '');
             });
-            var order = { approved: 0, submitted: 1, returned: 2, draft: 3 };
+            var order = { approved: 0, submitted: 1, transfer_pending: 2, hr_review: 3, returned: 4, draft: 5 };
             withNames.sort(function (a, b) {
                 var ka = a.split(' · ')[0], kb = b.split(' · ')[0];
                 return (order[ka] !== undefined ? order[ka] : 9) - (order[kb] !== undefined ? order[kb] : 9);
@@ -730,6 +753,47 @@
         api('hr_state').then(function (d) {
             HR = d;
             $('#hrYear').textContent = d.year;
+
+            var tcard = $('#hrTransferCard');
+            var transfers = d.transfers || [];
+            if (transfers.length) {
+                tcard.style.display = '';
+                var ttb = $('#hrTransfers tbody');
+                ttb.innerHTML = '';
+                transfers.forEach(function (t, idx) {
+                    var trr = document.createElement('tr');
+                    var td;
+                    td = document.createElement('td'); td.textContent = idx + 1; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.full_name; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.department || '—'; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.periods || '—'; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.total_days; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.manager_approved_by || ''; trr.appendChild(td);
+                    td = document.createElement('td');
+                    var okb = el('button', 'vac-btn vac-btn-sm vac-btn-ok', 'Подтвердить');
+                    okb.addEventListener('click', function () {
+                        api('hr_transfer_approve', { request_id: t.request_id }).then(function (r) {
+                            if (r.ok) { toast('Перенос подтверждён', 'ok'); loadHr(); }
+                            else if (r.message) toast(r.message, 'error');
+                        }).catch(function () {});
+                    });
+                    td.appendChild(okb);
+                    td.appendChild(document.createTextNode(' '));
+                    var rb = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Вернуть');
+                    rb.addEventListener('click', function () {
+                        var c = prompt('Комментарий для сотрудника (необязательно):') || '';
+                        api('hr_transfer_return', { request_id: t.request_id, comment: c }).then(function (r) {
+                            if (r.ok) { toast('Перенос возвращён сотруднику', 'ok'); loadHr(); }
+                            else if (r.message) toast(r.message, 'error');
+                        }).catch(function () {});
+                    });
+                    td.appendChild(rb);
+                    trr.appendChild(td);
+                    ttb.appendChild(trr);
+                });
+            } else {
+                tcard.style.display = 'none';
+            }
             var tb = $('#hrTable tbody');
             tb.innerHTML = '';
             d.approved.forEach(function (a, idx) {

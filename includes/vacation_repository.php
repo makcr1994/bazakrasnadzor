@@ -288,16 +288,18 @@ final class VacationRepository
         $req = $this->findRequest($employeeId, $year);
         $status = $req['status'] ?? 'draft';
         $resubmit = false;
+        $transfer = false;
         if (!in_array($status, ['draft', 'returned'], true)) {
-            // В открытое окно сбора (до дедлайна) добавление периода разрешено —
-            // заявка отправляется на повторное согласование. После закрытия сбора — только документ о переносе.
+            // Открытое окно сбора (до дедлайна): добавление разрешено, заявка на повторное согласование.
+            // Закрытое окно: период сохраняется как запрос на перенос — согласуют руководитель, затем ОК.
             $settings = $this->latestYearSettings();
             $open = (int)($settings['collect_open'] ?? 0) === 1;
             $deadline = (string)($settings['collect_deadline'] ?? '');
             if (!$open || $deadline === '' || date('Y-m-d') > $deadline) {
-                return ['ok' => false, 'message' => 'Сбор графиков закрыт: изменения только через документ о переносе (кадровик).'];
+                $transfer = true;
+            } else {
+                $resubmit = true;
             }
-            $resubmit = true;
         }
 
         $requestId = $this->ensureRequest($employeeId, $year);
@@ -345,6 +347,21 @@ final class VacationRepository
             )->execute([$requestId]);
             $this->logNotification($employeeId, 'interval_added', 'email', 'Добавление периода в утверждённый график', null);
             return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days, 'resubmitted' => true];
+        }
+
+        if ($transfer) {
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )->execute([$requestId]);
+            $this->logNotification($employeeId, 'transfer_requested', 'email', 'Запрос на перенос отпуска', null);
+            return [
+                'ok' => true,
+                'interval_id' => (int)$this->db->lastInsertId(),
+                'days' => $days,
+                'transfer' => true,
+                'message' => 'Период сохранён как запрос на перенос. Скачайте документ о переносе, подпишите его и согласуйте с руководителем.',
+            ];
         }
 
         return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days];
@@ -399,8 +416,8 @@ final class VacationRepository
             return ['ok' => true, 'days' => $days, 'resubmitted' => false];
         }
 
-        // submitted/approved/...: замена конкретного периода — старый помечаем replaced,
-        // создаём новый активный, заявка возвращается на согласование.
+        // submitted/approved/transfer_pending/hr_review: замена конкретного периода —
+        // старый помечаем replaced, создаём новый активный.
         $this->db->prepare(
             'UPDATE vacation_intervals SET status = \'replaced\' WHERE id = ?'
         )->execute([$intervalId]);
@@ -409,14 +426,28 @@ final class VacationRepository
                 (request_id, start_date, end_date, days, bonus_requested, employee_comment)
              VALUES (?, ?, ?, ?, ?, ?)'
         )->execute([(int)$req['id'], $start, $end, $days, $bonus, $comment]);
-        $this->db->prepare(
-            'UPDATE vacation_requests SET status = \'submitted\', reviewed_by = NULL, reviewed_at = NULL,
-                submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?'
-        )->execute([(int)$req['id']]);
 
-        $this->logNotification($employeeId, 'interval_replaced', 'email', 'Изменение периода отпуска', null);
-        return ['ok' => true, 'days' => $days, 'resubmitted' => true];
+        // В открытое окно — на повторное согласование руководителю; в закрытое — как перенос (далее ОК).
+        $settings = $this->latestYearSettings();
+        $open = (int)($settings['collect_open'] ?? 0) === 1;
+        $deadline = (string)($settings['collect_deadline'] ?? '');
+        $windowOpen = $open && $deadline !== '' && date('Y-m-d') <= $deadline;
+        if ($windowOpen) {
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'submitted', reviewed_by = NULL, reviewed_at = NULL,
+                    submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?"
+            )->execute([(int)$req['id']]);
+        } else {
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )->execute([(int)$req['id']]);
+        }
+
+        $this->logNotification($employeeId, $windowOpen ? 'interval_replaced' : 'transfer_requested', 'email',
+            $windowOpen ? 'Изменение периода отпуска' : 'Запрос на перенос отпуска', null);
+        return ['ok' => true, 'days' => $days, 'resubmitted' => true, 'transfer' => !$windowOpen];
     }
 
     /** Отзыв конкретного интервала (submitted/approved): интервал отменяется, заявка снова на согласовании. */
@@ -505,8 +536,17 @@ final class VacationRepository
     public function approve(int $employeeId, int $year, string $managerLogin): array
     {
         $req = $this->findRequest($employeeId, $year);
-        if (!$req || $req['status'] !== 'submitted') {
+        if (!$req || !in_array($req['status'], ['submitted', 'transfer_pending'], true)) {
             return ['ok' => false, 'message' => 'Заявка не найдена или уже обработана.'];
+        }
+        if ($req['status'] === 'transfer_pending') {
+            // Перенос: руководитель согласовывает, дальше на подтверждение в отдел кадров.
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'hr_review', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )->execute([$managerLogin, (int)$req['id']]);
+            $this->logNotification($employeeId, 'transfer_approved_by_manager', 'email', 'Перенос согласован руководителем', null);
+            return ['ok' => true, 'transfer' => true];
         }
         $this->db->prepare(
             'UPDATE vacation_requests SET status = \'approved\', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
@@ -523,7 +563,7 @@ final class VacationRepository
             return ['ok' => false, 'message' => 'Комментарий обязателен.'];
         }
         $req = $this->findRequest($employeeId, $year);
-        if (!$req || $req['status'] !== 'submitted') {
+        if (!$req || !in_array($req['status'], ['submitted', 'transfer_pending'], true)) {
             return ['ok' => false, 'message' => 'Заявка не найдена или уже обработана.'];
         }
         $this->db->prepare(
@@ -618,6 +658,69 @@ final class VacationRepository
         return $stmt->fetchAll();
     }
 
+    /* ---------- Переносы (согласование ОК) ---------- */
+
+    public function transfersForHr(int $year): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT vr.id AS request_id, e.full_name, e.department,
+                    GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
+                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
+                        END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
+                    COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days,
+                    vr.reviewed_by AS manager_approved_by
+             FROM vacation_requests vr
+             JOIN vacation_employees e ON e.id = vr.employee_id
+             LEFT JOIN vacation_intervals vi ON vi.request_id = vr.id
+             WHERE vr.year = ? AND vr.status = 'hr_review'
+             GROUP BY vr.id
+             ORDER BY e.full_name"
+        );
+        $stmt->execute([$year]);
+        return $stmt->fetchAll();
+    }
+
+    public function hrTransferApprove(int $requestId, string $byLogin): array
+    {
+        $stmt = $this->db->prepare('SELECT employee_id FROM vacation_requests WHERE id = ?');
+        $stmt->execute([$requestId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return ['ok' => false, 'message' => 'Заявка не найдена.'];
+        }
+        $stmt = $this->db->prepare(
+            "UPDATE vacation_requests SET status = 'approved', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'hr_review'"
+        );
+        $stmt->execute([$byLogin, $requestId]);
+        if ($stmt->rowCount() === 0) {
+            return ['ok' => false, 'message' => 'Заявка уже обработана или не требует подтверждения.'];
+        }
+        $this->logNotification((int)$row['employee_id'], 'transfer_approved_by_hr', 'email', 'Перенос отпуска подтверждён отделом кадров', null);
+        return ['ok' => true];
+    }
+
+    public function hrTransferReturn(int $requestId, string $byLogin, string $comment): array
+    {
+        $stmt = $this->db->prepare('SELECT employee_id FROM vacation_requests WHERE id = ?');
+        $stmt->execute([$requestId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return ['ok' => false, 'message' => 'Заявка не найдена.'];
+        }
+        $comment = trim($comment);
+        $stmt2 = $this->db->prepare(
+            "UPDATE vacation_requests SET status = 'returned', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+                manager_comment = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'hr_review'"
+        );
+        $stmt2->execute([$byLogin, $comment !== '' ? ('Отдел кадров: ' . $comment) : 'Возврат от отдела кадров', $requestId]);
+        if ($stmt2->rowCount() === 0) {
+            return ['ok' => false, 'message' => 'Заявка уже обработана или не требует подтверждения.'];
+        }
+        $this->logNotification((int)$row['employee_id'], 'transfer_returned_by_hr', 'email', 'Перенос отпуска возвращён отделом кадров', null);
+        return ['ok' => true];
+    }
+
     /* ---------- Отдел кадров ---------- */
 
     public function approvedForYear(int $year): array
@@ -625,7 +728,7 @@ final class VacationRepository
         $stmt = $this->db->prepare(
             "SELECT vr.id AS request_id, vr.reviewed_by, e.full_name, e.department,
                     GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
-                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '\u2605 ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
+                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
                         END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
                     COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days
              FROM vacation_requests vr

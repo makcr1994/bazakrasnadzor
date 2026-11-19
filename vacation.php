@@ -149,7 +149,17 @@ $vacCsrf = csrf_token();
         <!-- ================= ОТДЕЛ КАДРОВ ================= -->
         <section id="view-hr" class="vac-view">
           <div class="vac-card">
-            <h3>Витрина утверждённых отпусков · <span id="hrYear"></span> <span class="vac-hint">обновляется после утверждения руководителями</span></h3>
+            <div class="vac-card" id="hrTransferCard" style="display:none; margin-bottom:16px">
+              <h3>Переносы на подтверждении <span class="vac-hint">согласованы руководителем; сотрудник должен принести подписанный документ о переносе</span></h3>
+              <table class="vac-table" id="hrTransfers">
+                <thead><tr><th class="vac-num">№</th><th>ФИО</th><th>Отдел</th><th>Периоды отпуска</th><th class="vac-num">Всего дней</th><th>Согласовал руководитель</th><th>Действия</th></tr></thead>
+                <tbody></tbody>
+              </table>
+              <div class="vac-btn-row" style="margin-top:10px">
+                <button type="button" class="vac-btn" id="hrTransferRefresh">Обновить</button>
+              </div>
+            </div>
+                        <h3>Витрина утверждённых отпусков · <span id="hrYear"></span> <span class="vac-hint">обновляется после утверждения руководителями</span></h3>
             <div class="vac-table-wrap">
               <table class="vac-table" id="hrTable">
                 <thead><tr><th class="vac-num">№</th><th>ФИО</th><th>Отдел</th><th>Периоды отпуска</th><th class="vac-num">Всего дней</th><th>Утвердил</th><th>Документ</th></tr></thead>

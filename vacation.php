@@ -247,6 +247,6 @@ $vacCsrf = csrf_token();
   </div>
 
   <script>window.VAC_CSRF = <?php echo json_encode($vacCsrf); ?>;</script>
-  <script src="js/vacation.js"></script>
+  <script src="js/vacation.js?v=<?= @filemtime($_SERVER["DOCUMENT_ROOT"]."/js/vacation.js") ?: date("YmdHis") ?>"></script>
 </body>
 </html>

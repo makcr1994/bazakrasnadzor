@@ -441,5 +441,10 @@ try {
 } catch (InvalidArgumentException $e) {
     vacation_response(400, ['ok' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
+    error_log('vacation_api [' . $action . ']: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    $detail = $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    if (isset($isAdmin) && $isAdmin) {
+        vacation_response(500, ['ok' => false, 'message' => 'Внутренняя ошибка сервера: ' . $detail]);
+    }
     vacation_response(500, ['ok' => false, 'message' => 'Внутренняя ошибка сервера.']);
 }

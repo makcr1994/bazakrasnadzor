@@ -408,7 +408,12 @@
         info.textContent = 'Распределение до ' + fmtRu(STATE.settings.collect_deadline) +
             ' · ознакомление до ' + fmtRu(STATE.settings.sign_deadline) +
             (STATE.settings.collect_open ? '' : ' · окно планирования закрыто: доступно только изменение конкретных периодов');
-        $('#vacAddBtn').disabled = !STATE.settings.collect_open && !(STATE.request && STATE.request.status === 'returned');
+        var windowClosed = !STATE.settings.collect_open && !(STATE.request && STATE.request.status === 'returned');
+        var staff = STATE.roles && (STATE.roles.is_hr || STATE.roles.is_admin);
+        $('#vacAddBtn').disabled = windowClosed && !staff;
+        if (windowClosed && staff) {
+            info.textContent += ' · для кадровика и администратора добавление доступно и вне окна';
+        }
     }
 
     function reloadMy() {

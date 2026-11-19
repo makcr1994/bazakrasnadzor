@@ -91,6 +91,21 @@ try {
                 }
             }
             $colleagueIds = array_keys($colleagueIds);
+            if ($colleagueIds) {
+                $colleagueBasis = 'group';
+            } else {
+                // группы не заданы — показываем коллег по отделу
+                $colleagueBasis = 'department';
+                $dep = trim((string)($employee['department'] ?? ''));
+                if ($dep !== '') {
+                    foreach ($repo->departmentEmployees($dep) as $c) {
+                        $id = (int)$c['id'];
+                        if ($id !== $employeeId) {
+                            $colleagueIds[] = $id;
+                        }
+                    }
+                }
+            }
             $colleagues = [];
             if ($colleagueIds) {
                 $placeholders = implode(',', array_fill(0, count($colleagueIds), '?'));
@@ -108,6 +123,7 @@ try {
                 }
             }
             $colleagueIntervals = $repo->visibleIntervalsFor($colleagueIds, $year);
+            $colleagueIntervals = $colleagueIntervals ?: [];
 
             $holidays = [];
             foreach ($repo->holidaysForYear($year) as $h) {
@@ -147,6 +163,7 @@ try {
                 'intervals' => $requestId ? $repo->intervalsOf($requestId, false) : [],
                 'colleagues' => $colleagues,
                 'colleague_intervals' => $colleagueIntervals,
+                'colleague_basis' => $colleagueBasis,
                 'holidays' => $holidays,
                 'csrf' => csrf_token(),
             ]);
@@ -247,9 +264,10 @@ try {
             if ($ids) {
                 $placeholders2 = implode(',', array_fill(0, count($ids), '?'));
                 $stmt = db('test')->prepare(
-                    "SELECT vr.employee_id, vi.start_date, vi.end_date, vi.days
+                    "SELECT vr.employee_id, e.full_name, vr.status AS request_status, vi.start_date, vi.end_date, vi.days
                      FROM vacation_intervals vi
                      JOIN vacation_requests vr ON vr.id = vi.request_id
+                     JOIN vacation_employees e ON e.id = vr.employee_id
                      WHERE vi.status = 'active' AND vr.year = ? AND vr.employee_id IN ($placeholders2)"
                 );
                 $stmt->execute(array_merge([$year], $ids));

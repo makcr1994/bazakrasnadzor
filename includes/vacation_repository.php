@@ -575,8 +575,7 @@ final class VacationRepository
              FROM vacation_intervals vi
              JOIN vacation_requests vr ON vr.id = vi.request_id
              JOIN vacation_employees e ON e.id = vr.employee_id
-             WHERE vi.status = 'active' AND vr.year = ? AND vr.employee_id IN ($placeholders)
-               AND vr.status IN ('submitted','approved')"
+             WHERE vi.status = 'active' AND vr.year = ? AND vr.employee_id IN ($placeholders)"
         );
         $stmt->execute(array_merge([$year], $ids));
         return $stmt->fetchAll();

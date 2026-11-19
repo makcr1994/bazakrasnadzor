@@ -192,7 +192,7 @@
         var box = $('#vacLegend');
         box.innerHTML = '';
         box.appendChild(el('h3', '', ''));
-        box.lastChild.textContent = 'Ваши коллеги (группы пересечений)';
+        box.lastChild.textContent = (STATE.colleague_basis === 'group') ? 'Ваши коллеги (группы пересечений)' : 'Ваши коллеги (отдел)';
         if (!STATE.colleagues.length) {
             box.appendChild(el('div', 'vac-legend-empty', 'Группы пересечений ещё не заданы руководителем.'));
             return;
@@ -211,7 +211,7 @@
             txt.appendChild(el('div', 'vac-legend-dep', c.department || ''));
             var periods = el('div', 'vac-legend-periods');
             (perEmp[c.id] || []).forEach(function (iv) {
-                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date)));
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '')));
             });
             if (!(perEmp[c.id] || []).length) {
                 periods.appendChild(el('span', '', 'нет заявок'));
@@ -493,12 +493,60 @@
 
         // сводный календарь
         var colors = {};
-        d.employees.forEach(function (e) { colors[e.id] = (STATE && STATE.colleagues.find(function (c) { return c.id === e.id; }) || {}).color; });
         // цвета по id детерминированы — считаем сами
         d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
-        renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], d.intervals, colors, { solidColors: true });
+        renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], d.intervals, colors, {
+            solidColors: true,
+            onDate: function (iso) { mgrOnDate(iso); }
+        });
 
+        renderMgrLegend(d);
         renderGroups(d);
+    }
+
+    function mgrOnDate(iso) {
+        var d = MANAGER;
+        var busy = (d.intervals || []).filter(function (iv) { return iv.start_date <= iso && iv.end_date >= iso; });
+        var box = $('#mgrDayInfo');
+        var label = iso.split('-').reverse().join('.');
+        if (!busy.length) {
+            box.textContent = label + ': свободно';
+            return;
+        }
+        box.textContent = label + ' — заняты: ' + busy.map(function (iv) {
+            var name = iv.full_name || ((d.employees.find(function (e) { return e.id === iv.employee_id; }) || {}).full_name) || ('#' + iv.employee_id);
+            var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
+            return name + (st ? ' (' + st + ')' : '');
+        }).join(', ');
+    }
+
+    function renderMgrLegend(d) {
+        var box = $('#mgrLegend');
+        box.innerHTML = '';
+        var perEmp = {};
+        (d.intervals || []).forEach(function (iv) {
+            (perEmp[iv.employee_id] = perEmp[iv.employee_id] || []).push(iv);
+        });
+        var list = el('div', 'vac-legend');
+        d.employees.forEach(function (e) {
+            var item = el('div', 'vac-legend-item');
+            item.appendChild(el('div', 'vac-dot'));
+            item.firstChild.style.background = paletteFor(e.id);
+            var txt = el('div');
+            txt.appendChild(el('div', 'vac-legend-name', e.full_name));
+            txt.appendChild(el('div', 'vac-legend-dep', e.position || e.department || ''));
+            var periods = el('div', 'vac-legend-periods');
+            (perEmp[e.id] || []).forEach(function (iv) {
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '')));
+            });
+            if (!(perEmp[e.id] || []).length) {
+                periods.appendChild(el('span', '', 'нет заявок'));
+            }
+            txt.appendChild(periods);
+            item.appendChild(txt);
+            list.appendChild(item);
+        });
+        box.appendChild(list);
     }
 
     function holidaysSetFrom(list) {
@@ -513,13 +561,6 @@
     function renderGroups(d) {
         var box = $('#mgrGroups');
         box.innerHTML = '';
-        var select = $('#grpEmployee');
-        select.innerHTML = '';
-        d.employees.forEach(function (e) {
-            var o = document.createElement('option');
-            o.value = e.id; o.textContent = e.full_name;
-            select.appendChild(o);
-        });
         d.groups.forEach(function (g) {
             var card = el('div', 'vac-group');
             var head = el('div', 'vac-group-head');
@@ -545,15 +586,38 @@
             });
             card.appendChild(mem);
             var add = el('div', 'vac-group-add');
-            add.appendChild(select.cloneNode(true));
-            var btn = el('button', 'vac-btn vac-btn-sm', '＋');
+            var listId = 'vacEmpList' + g.id;
+            var dl = el('datalist');
+            dl.id = listId;
+            d.employees.forEach(function (e) {
+                var o = document.createElement('option');
+                o.value = e.full_name;
+                dl.appendChild(o);
+            });
+            var inp = document.createElement('input');
+            inp.type = 'text';
+            inp.setAttribute('list', listId);
+            inp.setAttribute('autocomplete', 'off');
+            inp.placeholder = 'Начните вводить ФИО…';
+            inp.style.cssText = 'width:100%;background:var(--bg-input);border:1px solid var(--border-card);color:var(--text-body);border-radius:10px;padding:9px 12px;font:inherit';
+            var btn = el('button', 'vac-btn vac-btn-sm', '＋ Добавить');
             btn.addEventListener('click', function () {
-                var sel = add.querySelector('select');
-                api('group_add_member', { group_id: g.id, employee_id: sel.value }).then(function (r) {
-                    if (r.ok) loadManager();
+                var q = inp.value.trim().toLowerCase();
+                if (!q) { toast('Введите ФИО сотрудника', 'error'); return; }
+                var exact = d.employees.filter(function (e) { return e.full_name.toLowerCase() === q; });
+                var part = d.employees.filter(function (e) { return e.full_name.toLowerCase().indexOf(q) !== -1; });
+                var target = exact.length === 1 ? exact[0] : (exact.length ? null : (part.length === 1 ? part[0] : null));
+                if (!target) {
+                    toast(part.length > 1 ? 'Уточните ФИО: ' + part.slice(0, 5).map(function (e) { return e.full_name; }).join(', ') : 'Сотрудник «' + inp.value.trim() + '» не найден', 'error');
+                    return;
+                }
+                api('group_add_member', { group_id: g.id, employee_id: target.id }).then(function (r) {
+                    if (r.ok) { toast('Добавлен: ' + target.full_name, 'ok'); loadManager(); }
                     else if (r.message) toast(r.message, 'error');
                 });
             });
+            add.appendChild(inp);
+            add.appendChild(dl);
             add.appendChild(btn);
             card.appendChild(add);
             box.appendChild(card);

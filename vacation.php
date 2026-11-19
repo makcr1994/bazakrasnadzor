@@ -129,6 +129,11 @@ $vacCsrf = csrf_token();
           <div class="vac-card">
             <h3>Сводный график отдела <span class="vac-hint">все пересечения видны сразу</span></h3>
             <div id="mgrCalendar"></div>
+            <div id="mgrDayInfo" class="vac-info" style="margin-top:10px"></div>
+          </div>
+          <div class="vac-card">
+            <h3>Легенда <span class="vac-hint">цвет в календаре — сотрудник</span></h3>
+            <div id="mgrLegend"></div>
           </div>
           <div class="vac-card">
             <h3>Группы пересечений <span class="vac-hint">коллеги одной группы видят даты друг друга</span></h3>
@@ -137,7 +142,6 @@ $vacCsrf = csrf_token();
               <button type="button" class="vac-btn" id="grpNew">＋ Новая группа</button>
             </div>
             <div id="mgrGroups"></div>
-            <select id="grpEmployee" style="display:none"></select>
           </div>
         </section>
 

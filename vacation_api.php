@@ -199,8 +199,22 @@ try {
             if (!$isManager && !$isAdmin) {
                 vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только руководителям отделов.']);
             }
-            $department = $isAdmin ? null : $repo->managerDepartment($employee['login']);
-            $employees = $department !== null ? $repo->departmentEmployees($department) : $repo->allEmployees();
+            if ($isAdmin) {
+                $department = null;
+                $employees = $repo->allEmployees();
+            } else {
+                $department = $repo->managerDepartment($employee['login']);
+                $groupIds = $repo->employeesInOwnGroups($employee['login']);
+                if ($groupIds) {
+                    // руководитель сам составил список подчинённых в группе — показываем его
+                    $employees = $repo->employeesByIds($groupIds);
+                    $department = 'группа подчинённых (' . count($groupIds) . ')';
+                } elseif ($department !== null && $department !== '') {
+                    $employees = $repo->departmentEmployees($department);
+                } else {
+                    $employees = [];
+                }
+            }
             $rows = [];
             $ids = [];
             foreach ($employees as $e) {
@@ -263,8 +277,9 @@ try {
                 vacation_response(404, ['ok' => false, 'message' => 'Сотрудник не найден.']);
             }
             $department = $repo->managerDepartment($employee['login']);
-            if (!$isAdmin && ($department === null || $target['department'] !== $department)) {
-                vacation_response(403, ['ok' => false, 'message' => 'Сотрудник из другого отдела.']);
+            $inOwnGroups = in_array((int)$target['id'], $repo->employeesInOwnGroups($employee['login']), true);
+            if (!$isAdmin && ($department === null || $target['department'] !== $department) && !$inOwnGroups) {
+                vacation_response(403, ['ok' => false, 'message' => 'Сотрудник не из вашего отдела или группы.']);
             }
             vacation_response(200, $repo->approve((int)$target['id'], $year, $employee['login']));
         }
@@ -278,8 +293,9 @@ try {
                 vacation_response(404, ['ok' => false, 'message' => 'Сотрудник не найден.']);
             }
             $department = $repo->managerDepartment($employee['login']);
-            if (!$isAdmin && ($department === null || $target['department'] !== $department)) {
-                vacation_response(403, ['ok' => false, 'message' => 'Сотрудник из другого отдела.']);
+            $inOwnGroups = in_array((int)$target['id'], $repo->employeesInOwnGroups($employee['login']), true);
+            if (!$isAdmin && ($department === null || $target['department'] !== $department) && !$inOwnGroups) {
+                vacation_response(403, ['ok' => false, 'message' => 'Сотрудник не из вашего отдела или группы.']);
             }
             vacation_response(200, $repo->returnRequest(
                 (int)$target['id'], $year, $employee['login'], (string)($payload['comment'] ?? '')

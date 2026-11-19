@@ -90,6 +90,7 @@ $vacCsrf = csrf_token();
               <input type="checkbox" id="fBonus">
               <label for="fBonus">Прошу надбавку за этот период</label>
             </div>
+            <input type="hidden" id="fEditId" value="">
             <div class="vac-btn-row">
               <button type="button" class="vac-btn vac-btn-primary" id="vacAddBtn">Добавить интервал</button>
               <button type="button" class="vac-btn" id="vacCancelEdit" style="display:none">Отменить правку</button>

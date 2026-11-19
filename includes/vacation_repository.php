@@ -103,6 +103,34 @@ final class VacationRepository
         return $stmt->fetchAll();
     }
 
+    /** Сотрудники, добавленные руководителем в его группы (список id). */
+    public function employeesInOwnGroups(string $managerLogin): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT DISTINCT gm.employee_id
+             FROM vacation_group_members gm
+             JOIN vacation_groups g ON g.id = gm.group_id
+             WHERE g.created_by = ?'
+        );
+        $stmt->execute([$managerLogin]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** Сотрудники по списку id (только активные). */
+    public function employeesByIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare(
+            "SELECT * FROM vacation_employees WHERE id IN ($ph) AND active = 1 ORDER BY full_name"
+        );
+        $stmt->execute($ids);
+        return $stmt->fetchAll();
+    }
+
     /* ---------- Настройки года ---------- */
 
     public function latestYearSettings(): array

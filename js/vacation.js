@@ -454,6 +454,9 @@
         // таблица
         var tb = $('#mgrTable tbody');
         tb.innerHTML = '';
+        if (!d.employees.length) {
+            tb.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted)">Подчинённые не назначены. Создайте группу ниже и добавьте в неё сотрудников — они появятся здесь.</td></tr>';
+        }
         d.employees.forEach(function (e) {
             var tr = document.createElement('tr');
             var td;

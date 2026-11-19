@@ -272,6 +272,17 @@ final class VacationRepository
     }
 
     /** Добавление интервала. Разрешено только в статусах draft и returned. */
+    /** У сотрудника может быть только один период с надбавкой в году. */
+    private function bonusIntervalExists(int $requestId, int $excludeId = 0): bool
+    {
+        $stmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM vacation_intervals
+             WHERE request_id = ? AND status = 'active' AND bonus_requested = 1 AND id <> ?'
+        );
+        $stmt->execute([$requestId, $excludeId]);
+        return (int)$stmt->fetchColumn() > 0;
+    }
+
     public function addInterval(int $employeeId, int $year, array $data): array
     {
         $req = $this->findRequest($employeeId, $year);
@@ -300,6 +311,10 @@ final class VacationRepository
         $used = $this->activeIntervalDays($requestId);
         if ($used + $days > $limit) {
             return ['ok' => false, 'message' => "Превышен лимит: выбрано {$used} дн., добавляется {$days} дн., лимит {$limit} дн."];
+        }
+
+        if (!empty($data['bonus_requested']) && $this->bonusIntervalExists($requestId)) {
+            return ['ok' => false, 'message' => 'Надбавку можно запросить только за один период — снимите галочку надбавки с другого интервала.'];
         }
 
         $this->db->prepare(
@@ -352,6 +367,9 @@ final class VacationRepository
         }
 
         $bonus = (int)!empty($data['bonus_requested']);
+        if ($bonus && $this->bonusIntervalExists((int)$req['id'], (int)$old['id'])) {
+            return ['ok' => false, 'message' => 'Надбавку можно запросить только за один период — снимите галочку надбавки с другого интервала.'];
+        }
         $comment = mb_substr(trim((string)($data['comment'] ?? '')), 0, 500);
 
         if (in_array($req['status'], ['draft', 'returned'], true)) {

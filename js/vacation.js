@@ -348,6 +348,22 @@
         box.appendChild(list);
     }
 
+    function bonusLockedFor(editId) {
+        return STATE.intervals.some(function (x) {
+            return x.status === 'active' && +x.bonus_requested === 1 && String(x.id) !== String(editId || '');
+        });
+    }
+
+    function syncBonusCheckbox() {
+        var editId = $('#fEditId').value;
+        var locked = bonusLockedFor(editId);
+        var cb = $('#fBonus');
+        cb.disabled = locked;
+        if (locked) cb.checked = false;
+        var hint = $('#fBonusHint');
+        if (hint) hint.textContent = locked ? 'надбавка уже запрошена за другой период (только одна)' : 'надбавка за период (только одна на год)';
+    }
+
     function beginEditInterval(i) {
         selStart = i.start_date; selEnd = i.end_date;
         $('#fBonus').checked = +i.bonus_requested === 1;
@@ -357,6 +373,7 @@
         $('#vacAddBtn').textContent = 'Сохранить интервал';
         $('#vacCancelEdit').style.display = '';
         updatePreview();
+        syncBonusCheckbox();
         renderMyCalendar();
     }
 
@@ -368,6 +385,7 @@
         $('#vacAddBtn').textContent = 'Добавить интервал';
         $('#vacCancelEdit').style.display = 'none';
         resetSelection();
+        syncBonusCheckbox();
     }
 
     function addOrSaveInterval() {
@@ -379,6 +397,7 @@
             comment: $('#fComment').value.trim(),
         };
         if (!payload.start_date || !payload.end_date) { toast('Выберите даты интервала в календаре', 'error'); return; }
+        syncBonusCheckbox();
         var p = editId
             ? api('update_interval', Object.assign({ interval_id: editId }, payload))
             : api('add_interval', payload);
@@ -555,7 +574,7 @@
                 var ka = a.split(' · ')[0], kb = b.split(' · ')[0];
                 return (order[ka] !== undefined ? order[ka] : 9) - (order[kb] !== undefined ? order[kb] : 9);
             });
-            text = label + ' — отпуск: ' + withNames.join(', ');
+            text = label + ' — отпуск: ' + withNames.join(', ') + (busy.length > 1 ? ' — ⚠ пересечение' : '');
         }
         $('#mgrDayInfo').textContent = text;
         // всплывающее окно рядом с выбранным днём

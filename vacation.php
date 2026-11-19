@@ -89,6 +89,7 @@ $vacCsrf = csrf_token();
             <div class="vac-check" style="margin-top:12px">
               <input type="checkbox" id="fBonus">
               <label for="fBonus">Прошу надбавку за этот период</label>
+              <span id="fBonusHint">надбавка за период (только одна на год)</span>
             </div>
             <input type="hidden" id="fEditId" value="">
             <div class="vac-btn-row">

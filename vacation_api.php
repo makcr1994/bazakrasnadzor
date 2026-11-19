@@ -449,6 +449,7 @@ try {
                 'holidays' => $repo->holidaysForYear($year),
                 'employees' => $repo->allEmployees(false),
                 'notifications' => $repo->notifications(),
+                'templates' => $repo->templates(),
                 'csrf' => csrf_token(),
             ]);
         }

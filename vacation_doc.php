@@ -406,6 +406,9 @@ $subs = [
     'DATE_RANGE'      => doc_date_range((string)$iv['start_date'], (string)$iv['end_date']),
     'NOTICE_DATE'     => $noticeDate,
     'FIO_INITIALS'    => $fioInitials,
+    'FULL_NAME'       => (string)$owner['full_name'],
+    'POSITION_NOM'    => trim((string)($owner['position'] ?? '')),
+    'DOC_DATE'        => date('d.m.Y'),
 ];
 
 try {
@@ -415,7 +418,8 @@ try {
     doc_fail('Ошибка генерации документа: ' . doc_admin_detail($e), 500);
 }
 
-$downloadName = 'Уведомление_' . str_replace(' ', '_', $fioInitials) . '_с_' . date('d.m.Y', strtotime((string)$iv['start_date'])) . '.docx';
+$downloadName = ($type === 'transfer' ? 'Заявление_о_переносе_' : 'Уведомление_')
+    . str_replace(' ', '_', $fioInitials) . '_с_' . date('d.m.Y', strtotime((string)$iv['start_date'])) . '.docx';
 header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 header('Content-Length: ' . strlen($out));
 header('Content-Disposition: attachment; filename="' . rawurlencode($downloadName) . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));

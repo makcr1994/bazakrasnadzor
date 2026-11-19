@@ -1,8 +1,8 @@
 <?php
 /**
- * Документы «График отпусков». НЕ использует ZipArchive (на сервере он недоступен):
- * чтение и сборка DOCX-архива выполняются классом ZipNative на чистом PHP
- * (deflate — через gzinflate, сборка — методом store без сжатия).
+ * Документы «График отпусков». DOCX собирается через ZipArchive, если расширение
+ * доступно, иначе — классом ZipNative на чистом PHP (deflate через gzinflate,
+ * сборка методом store). Все исключения возвращаются JSON-ом и пишутся в error_log.
  *
  * GET  vacation_doc.php?interval_id=N                      — скачать заполненное уведомление (DOCX)
  *      по своему интервалу (кадровик/админ — по любому).
@@ -176,21 +176,85 @@ function doc_date_range(string $start, string $end): string
     return 'с ' . $j1 . ' ' . $m[$n1] . ' ' . $y1 . ' по ' . $j2 . ' ' . $m[$n2] . ' ' . $y2 . ' года.';
 }
 
+/** Замена плейсхолдеров {{KEY}} в строке XML. */
+function docx_substitute(string $xml, array $subs): string
+{
+    foreach ($subs as $key => $val) {
+        $xml = str_replace('{{' . $key . '}}', htmlspecialchars((string)$val, ENT_XML1, 'UTF-8'), $xml);
+    }
+    return $xml;
+}
+
 /** Подстановка плейсхолдеров {{KEY}} в XML-части DOCX. */
 function docx_render(string $content, array $subs): string
 {
+    if (class_exists('ZipArchive')) {
+        $src = tempnam(sys_get_temp_dir(), 'docx_src_');
+        $dir = sys_get_temp_dir() . '/docx_dir_' . uniqid('', true);
+        file_put_contents($src, $content);
+        $zip = new ZipArchive();
+        if ($zip->open($src) !== true) {
+            @unlink($src);
+            throw new RuntimeException('Не удалось прочитать шаблон DOCX.');
+        }
+        if (!$zip->extractTo($dir)) {
+            $zip->close();
+            @unlink($src);
+            throw new RuntimeException('Не удалось распаковать шаблон DOCX.');
+        }
+        $zip->close();
+        @unlink($src);
+
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir));
+        foreach ($it as $file) {
+            if (!$file->isFile()) continue;
+            $rel = str_replace('\\', '/', substr($file->getPathname(), strlen($dir) + 1));
+            if (!preg_match('~^word/(document|header\d+|footer\d+)\.xml$~', $rel)) continue;
+            $xml = file_get_contents($file->getPathname());
+            if ($xml !== false) {
+                file_put_contents($file->getPathname(), docx_substitute($xml, $subs));
+            }
+        }
+
+        $out = tempnam(sys_get_temp_dir(), 'docx_out_');
+        @unlink($out);
+        $new = new ZipArchive();
+        if ($new->open($out, ZipArchive::CREATE) !== true) {
+            throw new RuntimeException('Не удалось собрать DOCX.');
+        }
+        $it2 = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir));
+        foreach ($it2 as $file) {
+            if (!$file->isFile()) continue;
+            $new->addFile($file->getPathname(), substr($file->getPathname(), strlen($dir) + 1));
+        }
+        $new->close();
+        $res = file_get_contents($out);
+        @unlink($out);
+        doc_rrmdir($dir);
+        if ($res === false) throw new RuntimeException('Не удалось собрать DOCX.');
+        return $res;
+    }
+
+    // fallback: чистый PHP без ZipArchive
     $files = ZipNative::extractAll($content);
     if (!isset($files['word/document.xml'])) {
         throw new RuntimeException('В шаблоне нет word/document.xml — это не DOCX.');
     }
     foreach ($files as $name => &$xml) {
         if (!preg_match('~^word/(document|header\d+|footer\d+)\.xml$~', $name)) continue;
-        foreach ($subs as $key => $val) {
-            $xml = str_replace('{{' . $key . '}}', htmlspecialchars((string)$val, ENT_XML1, 'UTF-8'), $xml);
-        }
+        $xml = docx_substitute($xml, $subs);
     }
     unset($xml);
     return ZipNative::buildZip($files);
+}
+
+function doc_rrmdir(string $dir): void
+{
+    foreach (array_diff(scandir($dir) ?: [], ['.', '..']) as $item) {
+        $path = $dir . '/' . $item;
+        is_dir($path) ? doc_rrmdir($path) : @unlink($path);
+    }
+    @rmdir($dir);
 }
 
 /* ---------- Основная логика ---------- */
@@ -199,6 +263,12 @@ try {
     $repo = new VacationRepository(db('test'));
 } catch (Throwable $e) {
     doc_fail('Модуль «График отпусков»: не настроена база данных. Выполните миграцию scripts/apply_migration_vacations_02.php.', 500);
+}
+
+function doc_admin_detail(Throwable $e): string
+{
+    $msg = $e->getMessage();
+    return $msg !== '' ? $msg : 'внутренняя ошибка (см. error.log)';
 }
 
 $employee = $repo->ensureEmployee($currentUser);
@@ -233,14 +303,29 @@ if ($method === 'POST') {
         doc_json(['ok' => false, 'message' => 'Не удалось прочитать файл.'], 500);
     }
     try {
-        $check = ZipNative::extractAll($content);
+        if (class_exists('ZipArchive')) {
+            $z = new ZipArchive();
+            $checkHasDoc = ($z->open($file['tmp_name']) === true && $z->locateName('word/document.xml') !== false);
+            $z->close();
+        } else {
+            $checkHasDoc = isset(ZipNative::extractAll($content)['word/document.xml']);
+        }
     } catch (Throwable $e) {
         doc_json(['ok' => false, 'message' => 'Файл не является документом DOCX: ' . $e->getMessage()], 400);
     }
-    if (!isset($check['word/document.xml'])) {
+    if (!$checkHasDoc) {
         doc_json(['ok' => false, 'message' => 'В файле нет word/document.xml — это не DOCX.'], 400);
     }
-    $repo->templateSave($type, (string)$file['name'], $content, $currentUser);
+    try {
+        $repo->templateSave($type, (string)$file['name'], $content, $currentUser);
+    } catch (Throwable $e) {
+        error_log('vacation_doc upload_template: ' . $e->__toString());
+        $detail = ($isHr || $isAdmin) ? doc_admin_detail($e) : '';
+        $msg = $e instanceof PDOException || stripos($e->getMessage(), 'exist') !== false
+            ? 'Таблица vacation_templates не создана. Выполните миграцию: php /opt/baza1-src/scripts/apply_migration_vacations_02.php'
+            : 'Ошибка сохранения шаблона: ' . doc_admin_detail($e);
+        doc_json(['ok' => false, 'message' => $msg], 500);
+    }
     doc_json(['ok' => true]);
 }
 
@@ -277,7 +362,12 @@ $stmt = $pdo->prepare(
      FROM vacation_intervals vi JOIN vacation_requests vr ON vr.id = vi.request_id
      WHERE vi.id = ?'
 );
-$stmt->execute([$intervalId]);
+try {
+    $stmt->execute([$intervalId]);
+} catch (Throwable $e) {
+    error_log('vacation_doc interval: ' . $e->__toString());
+    doc_fail('Таблица vacation_intervals недоступна: ' . doc_admin_detail($e), 500);
+}
 $iv = $stmt->fetch();
 if (!$iv || $iv['status'] !== 'active') doc_fail('Интервал не найден или уже отозван.', 404);
 
@@ -321,7 +411,8 @@ $subs = [
 try {
     $out = docx_render($content, $subs);
 } catch (Throwable $e) {
-    doc_fail('Ошибка генерации документа: ' . $e->getMessage(), 500);
+    error_log('vacation_doc render: ' . $e->__toString());
+    doc_fail('Ошибка генерации документа: ' . doc_admin_detail($e), 500);
 }
 
 $downloadName = 'Уведомление_' . str_replace(' ', '_', $fioInitials) . '_с_' . date('d.m.Y', strtotime((string)$iv['start_date'])) . '.docx';

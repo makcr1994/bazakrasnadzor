@@ -861,9 +861,19 @@
 
     $('#hrExport').addEventListener('click', function () {
         if (!HR) return;
-        var rows = [['№', 'ФИО', 'Отдел', 'Периоды отпуска', 'Всего дней', 'Утвердил']];
-        HR.approved.forEach(function (a, i) {
-            rows.push([i + 1, a.full_name, a.department, a.periods, a.total_days, a.reviewed_by]);
+        // Одна строка — один период отпуска, в хронологическом порядке дат начала
+        var rows = [['№', 'Фамилия', 'Имя', 'Отчество', 'Отдел', 'Дата начала', 'Дата окончания', 'Дней', 'Надбавка', 'Приказ (да/нет)', 'Дата приказа']];
+        var fmtDate = function (iso) { return iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4) : ''; };
+        var fioParts = function (full) {
+            var p = String(full || '').trim().split(/\s+/);
+            return [p[0] || '', p[1] || '', p.slice(2).join(' ')];
+        };
+        var seq = (HR.periods || []).slice().sort(function (x, y) {
+            return x.start_date < y.start_date ? -1 : x.start_date > y.start_date ? 1 : (x.full_name < y.full_name ? -1 : 1);
+        });
+        seq.forEach(function (pr, i) {
+            var fio = fioParts(pr.full_name);
+            rows.push([i + 1, fio[0], fio[1], fio[2], pr.department || '', fmtDate(pr.start_date), fmtDate(pr.end_date), pr.days, +pr.bonus ? 'да' : '', '', '']);
         });
         var csv = '\ufeff' + rows.map(function (r) {
             return r.map(function (v) { return '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(';');

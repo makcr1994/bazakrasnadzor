@@ -661,6 +661,21 @@ final class VacationRepository
 
     /* ---------- Переносы (согласование ОК) ---------- */
 
+    public function approvedPeriodsForYear(int $year): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT e.full_name, e.department,
+                    vi.start_date, vi.end_date, vi.days, vi.bonus_requested
+             FROM vacation_requests vr
+             JOIN vacation_employees e ON e.id = vr.employee_id
+             JOIN vacation_intervals vi ON vi.request_id = vr.id
+             WHERE vr.year = ? AND vr.status = 'approved' AND vi.status = 'active'
+             ORDER BY vi.start_date, e.full_name"
+        );
+        $stmt->execute([$year]);
+        return $stmt->fetchAll();
+    }
+
     public function transfersForHr(int $year): array
     {
         $stmt = $this->db->prepare(

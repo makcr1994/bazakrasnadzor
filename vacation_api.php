@@ -394,6 +394,17 @@ try {
                     'personal_limit' => $e['personal_limit'] === null ? null : (int)$e['personal_limit'],
                 ];
             }
+            $periods = [];
+            foreach ($repo->approvedPeriodsForYear($year) as $pr) {
+                $periods[] = [
+                    'full_name' => $pr['full_name'],
+                    'department' => $pr['department'],
+                    'start_date' => $pr['start_date'],
+                    'end_date' => $pr['end_date'],
+                    'days' => (int)$pr['days'],
+                    'bonus' => (int)$pr['bonus_requested'],
+                ];
+            }
             $transfers = [];
             foreach ($repo->transfersForHr($year) as $t) {
                 $transfers[] = [
@@ -410,6 +421,7 @@ try {
                 'year' => $year,
                 'approved' => $rows,
                 'transfers' => $transfers,
+                'periods' => $periods,
                 'employees' => $emps,
                 'csrf' => csrf_token(),
             ]);

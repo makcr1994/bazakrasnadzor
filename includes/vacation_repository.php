@@ -276,8 +276,8 @@ final class VacationRepository
     private function bonusIntervalExists(int $requestId, int $excludeId = 0): bool
     {
         $stmt = $this->db->prepare(
-            'SELECT COUNT(*) FROM vacation_intervals
-             WHERE request_id = ? AND status = 'active' AND bonus_requested = 1 AND id <> ?'
+            "SELECT COUNT(*) FROM vacation_intervals
+             WHERE request_id = ? AND status = 'active' AND bonus_requested = 1 AND id <> ?"
         );
         $stmt->execute([$requestId, $excludeId]);
         return (int)$stmt->fetchColumn() > 0;

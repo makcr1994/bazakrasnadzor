@@ -330,12 +330,13 @@ final class VacationRepository
 
         $this->db->prepare(
             'INSERT INTO vacation_intervals
-                (request_id, start_date, end_date, days, bonus_requested, employee_comment)
-             VALUES (?, ?, ?, ?, ?, ?)'
+                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $requestId, $start, $end, $days,
             (int)!empty($data['bonus_requested']),
             mb_substr(trim((string)($data['comment'] ?? '')), 0, 500),
+            (int)$transfer,
         ]);
         $this->touchRequest($requestId);
 
@@ -423,9 +424,9 @@ final class VacationRepository
         )->execute([$intervalId]);
         $this->db->prepare(
             'INSERT INTO vacation_intervals
-                (request_id, start_date, end_date, days, bonus_requested, employee_comment)
-             VALUES (?, ?, ?, ?, ?, ?)'
-        )->execute([(int)$req['id'], $start, $end, $days, $bonus, $comment]);
+                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([(int)$req['id'], $start, $end, $days, $bonus, $comment, (int)!$windowOpen]);
 
         // В открытое окно — на повторное согласование руководителю; в закрытое — как перенос (далее ОК).
         $settings = $this->latestYearSettings();

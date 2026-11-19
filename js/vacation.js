@@ -337,7 +337,7 @@
             notice.title = 'Скачать уведомление о времени начала отпуска для печати';
             act.appendChild(notice);
             var reqStatus = STATE.request ? STATE.request.status : null;
-            if (reqStatus === 'transfer_pending' || reqStatus === 'hr_review') {
+            if ((reqStatus === 'transfer_pending' || reqStatus === 'hr_review') && +i.is_transfer) {
                 var tr = el('a', 'vac-btn vac-btn-sm', 'Документ о переносе (DOCX)');
                 tr.href = 'vacation_doc.php?interval_id=' + i.id + '&doc_type=transfer';
                 tr.setAttribute('download', '');

@@ -319,6 +319,11 @@
                 });
                 act.appendChild(replace); act.appendChild(cancel);
             }
+            var notice = el('a', 'vac-btn vac-btn-sm', 'Уведомление (DOCX)');
+            notice.href = 'vacation_doc.php?interval_id=' + i.id;
+            notice.setAttribute('download', '');
+            notice.title = 'Скачать уведомление о времени начала отпуска для печати';
+            act.appendChild(notice);
             row.appendChild(act);
             list.appendChild(row);
         });
@@ -381,8 +386,6 @@
             if (r.ok) {
                 toast('График отправлен на согласование руководителю', 'ok');
                 reloadMy();
-            } else if (r.need_confirm) {
-                if (confirm(r.message)) { submitRequest(true); }
             } else if (r.message) {
                 toast(r.message, 'error');
             }
@@ -812,6 +815,33 @@
                 tb.appendChild(tr);
             });
 
+            var tplBody = $('#aTemplates tbody');
+            tplBody.innerHTML = '';
+            (d.templates || []).forEach(function (t) {
+                var tr = document.createElement('tr');
+                var td;
+                td = document.createElement('td');
+                td.textContent = t.doc_type === 'transfer' ? 'О переносе' : 'О начале отпуска';
+                tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = t.filename; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = (t.created_at || '').slice(0, 16).replace('T', ' '); tr.appendChild(td);
+                td = document.createElement('td');
+                var dl = el('a', 'vac-btn vac-btn-sm', 'Скачать');
+                dl.href = 'vacation_doc.php?action=download_template&doc_type=' + encodeURIComponent(t.doc_type);
+                dl.setAttribute('download', '');
+                var del = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Удалить');
+                del.addEventListener('click', function () {
+                    api('template_delete', { template_id: t.id }).then(loadAdmin);
+                });
+                td.appendChild(dl);
+                td.appendChild(del);
+                tr.appendChild(td);
+                tplBody.appendChild(tr);
+            });
+            if (!(d.templates || []).length) {
+                tplBody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted)">Шаблоны не загружены — используется файл по умолчанию templates/notice_template.docx</td></tr>';
+            }
+
             var nb = $('#aNotifications');
             nb.innerHTML = '';
             d.notifications.forEach(function (n) {
@@ -845,6 +875,28 @@
         }).then(function (r) {
             if (r.ok) { toast('Настройки сохранены', 'ok'); loadAdmin(); }
         }).catch(function () {});
+    });
+
+    $('#aTplUpload').addEventListener('click', function () {
+        var f = $('#aTplFile').files[0];
+        if (!f) { toast('Выберите файл .docx', 'error'); return; }
+        var fd = new FormData();
+        fd.append('action', 'upload_template');
+        fd.append('csrf', CSRF);
+        fd.append('doc_type', $('#aTplType').value);
+        fd.append('file', f);
+        fetch('vacation_doc.php', { method: 'POST', body: fd, credentials: 'same-origin' })
+            .then(function (resp) { return resp.json().catch(function () { throw new Error('HTTP ' + resp.status); }); })
+            .then(function (r) {
+                if (r.ok) {
+                    toast('Шаблон загружен', 'ok');
+                    $('#aTplFile').value = '';
+                    loadAdmin();
+                } else {
+                    toast(r.message || 'Ошибка загрузки шаблона', 'error');
+                }
+            })
+            .catch(function (e) { toast('Ошибка загрузки шаблона: ' + e.message, 'error'); });
     });
 
     $('#aHolidayAdd').addEventListener('click', function () {

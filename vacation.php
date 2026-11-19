@@ -215,6 +215,26 @@ $vacCsrf = csrf_token();
             </div>
           </div>
           <div class="vac-card">
+            <h3>Шаблоны документов <span class="vac-hint">уведомление для печати сотрудник скачивает у интервала в «Моём графике»</span></h3>
+            <div class="vac-form" style="max-width:560px;align-items:end">
+              <div class="vac-field">
+                <label>Тип документа</label>
+                <select id="aTplType">
+                  <option value="notice">Уведомление о времени начала отпуска</option>
+                  <option value="transfer">Уведомление о переносе отпуска</option>
+                </select>
+              </div>
+              <div class="vac-field"><label>Файл (.docx)</label><input type="file" id="aTplFile" accept=".docx"></div>
+              <div class="vac-field"><button type="button" class="vac-btn" id="aTplUpload">Загрузить шаблон</button></div>
+            </div>
+            <div class="vac-table-wrap" style="margin-top:10px">
+              <table class="vac-table" id="aTemplates">
+                <thead><tr><th>Тип</th><th>Файл</th><th>Загружен</th><th>Действия</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="vac-card">
             <h3>Журнал уведомлений</h3>
             <div class="vac-table-wrap">
               <table class="vac-table">

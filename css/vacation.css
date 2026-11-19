@@ -152,6 +152,7 @@
 .vac-btn:hover { background: var(--accent-bg-selected); }
 .vac-btn.vac-btn-primary { background: var(--accent); color: #0a0a14; font-weight: 700; border-color: transparent; }
 .vac-btn.vac-btn-primary:hover { background: var(--accent-light); }
+a.vac-btn { text-decoration: none; display: inline-block; }
 .vac-btn.vac-btn-danger { background: var(--color-danger-bg); color: var(--color-error); border-color: var(--color-danger-border); }
 .vac-btn.vac-btn-ok { background: var(--color-success-bg); color: var(--color-success-dark); border-color: var(--color-success-border); }
 .vac-btn.vac-btn-sm { padding: 5px 10px; font-size: .82rem; border-radius: 8px; }

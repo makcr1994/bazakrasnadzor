@@ -426,6 +426,19 @@ try {
         }
 
         /* ---------- Администратор ---------- */
+        case 'template_list':
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только кадровым сотрудникам и администратору.']);
+            }
+            vacation_response(200, ['ok' => true, 'templates' => $repo->templates()]);
+
+        case 'template_delete':
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только кадровым сотрудникам и администратору.']);
+            }
+            $repo->templateDelete(vacation_id($payload, 'template_id'));
+            vacation_response(200, ['ok' => true]);
+
         case 'admin_state': {
             if (!$isAdmin) {
                 vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только администратору.']);

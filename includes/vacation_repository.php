@@ -441,9 +441,9 @@ final class VacationRepository
         foreach ($intervals as $iv) {
             $maxPart = max($maxPart, (int)$iv['days']);
         }
-        if ($maxPart < 14 && !$force) {
-            return ['ok' => false, 'need_confirm' => true,
-                'message' => 'Ни одна из частей отпуска не достигает 14 дней (ст. 122 ТК РФ — одна часть должна быть не менее 14 календарных дней). Отправить всё равно?'];
+        if ($maxPart < 14) {
+            return ['ok' => false,
+                'message' => 'Отправить нельзя: ни одна из частей отпуска не достигает 14 календарных дней (ст. 122 ТК РФ — одна часть должна быть не менее 14 календарных дней). Разбейте отпуск так, чтобы одна из частей была не меньше 14 дней.'];
         }
 
         $this->db->prepare(
@@ -691,6 +691,41 @@ final class VacationRepository
             return [null, null];
         }
         return [$start, $end];
+    }
+
+    /** ---------- Шаблоны документов ---------- */
+
+    public function templates(): array
+    {
+        $rows = $this->db->query(
+            'SELECT id, doc_type, filename, uploaded_by, created_at FROM vacation_templates ORDER BY doc_type, id DESC'
+        );
+        $rows->execute();
+        return $rows->fetchAll();
+    }
+
+    public function templateLatest(string $docType): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id, doc_type, filename, content, uploaded_by, created_at FROM vacation_templates
+             WHERE doc_type = ? ORDER BY id DESC LIMIT 1'
+        );
+        $stmt->execute([$docType]);
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+
+    public function templateSave(string $docType, string $filename, string $content, string $byLogin): int
+    {
+        $this->db->prepare(
+            'INSERT INTO vacation_templates (doc_type, filename, content, uploaded_by) VALUES (?, ?, ?, ?)'
+        )->execute([$docType, $filename, $content, $byLogin]);
+        return (int)$this->db->lastInsertId();
+    }
+
+    public function templateDelete(int $id): void
+    {
+        $this->db->prepare('DELETE FROM vacation_templates WHERE id = ?')->execute([$id]);
     }
 
     public function colorFor(int $employeeId): string

@@ -287,8 +287,17 @@ final class VacationRepository
     {
         $req = $this->findRequest($employeeId, $year);
         $status = $req['status'] ?? 'draft';
+        $resubmit = false;
         if (!in_array($status, ['draft', 'returned'], true)) {
-            return ['ok' => false, 'message' => 'График на согласовании или утверждён: изменять можно только конкретный период.'];
+            // В открытое окно сбора (до дедлайна) добавление периода разрешено —
+            // заявка отправляется на повторное согласование. После закрытия сбора — только документ о переносе.
+            $settings = $this->latestYearSettings();
+            $open = (int)($settings['collect_open'] ?? 0) === 1;
+            $deadline = (string)($settings['collect_deadline'] ?? '');
+            if (!$open || $deadline === '' || date('Y-m-d') > $deadline) {
+                return ['ok' => false, 'message' => 'Сбор графиков закрыт: изменения только через документ о переносе (кадровик).'];
+            }
+            $resubmit = true;
         }
 
         $requestId = $this->ensureRequest($employeeId, $year);
@@ -327,6 +336,16 @@ final class VacationRepository
             mb_substr(trim((string)($data['comment'] ?? '')), 0, 500),
         ]);
         $this->touchRequest($requestId);
+
+        if ($resubmit) {
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'submitted', reviewed_by = NULL, reviewed_at = NULL,
+                    submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?"
+            )->execute([$requestId]);
+            $this->logNotification($employeeId, 'interval_added', 'email', 'Добавление периода в утверждённый график', null);
+            return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days, 'resubmitted' => true];
+        }
 
         return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days];
     }

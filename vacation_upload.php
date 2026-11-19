@@ -2,13 +2,20 @@
 /**
  * Загрузка списка сотрудников из Excel (.xlsx) или CSV в модуль «График отпусков».
  * Столбцы: ФИО, отдел, должность, логин, e-mail, лимит, руководитель (да/нет/1/0).
- * Логин и e-mail сверяются с LDAP-кэшем (cache/employees.cache).
- * Ответ: JSON { ok, loaded, updated, not_in_ldap, warnings[] }.
+ * Первая строка-заголовок распознаётся и пропускается.
+ * CSV в кодировке Windows-1251 конвертируется в UTF-8 автоматически.
+ * Логин можно не указывать: он подставляется из LDAP-кэша по e-mail, а если его
+ * там нет — создаётся «ожидающая» запись (pending:<e-mail>), которая привязывается
+ * к реальному логину автоматически при первом входе сотрудника на сайт.
+ * Ответ: JSON { ok, loaded, linked, pending, not_in_ldap, warnings[] }.
  */
 
 declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
@@ -110,6 +117,14 @@ function vacation_csv_rows(string $path): array
     if (substr($content, 0, 3) === "\xEF\xBB\xBF") {
         $content = substr($content, 3);
     }
+    if ($content !== '' && !mb_check_encoding($content, 'UTF-8')) {
+        $converted = @mb_convert_encoding($content, 'UTF-8', 'Windows-1251');
+        if ($converted !== false && mb_check_encoding($converted, 'UTF-8')) {
+            $content = $converted;
+        } else {
+            throw new RuntimeException('Не удалось определить кодировку файла — сохраните CSV в UTF-8.');
+        }
+    }
     $lines = preg_split('/\r\n|\r|\n/', $content);
     $rows = [];
     foreach ($lines as $line) {
@@ -118,31 +133,39 @@ function vacation_csv_rows(string $path): array
         }
         $sep = substr_count($line, ';') >= substr_count($line, ',') ? ';' : ',';
         $fields = str_getcsv($line, $sep);
+        foreach ($fields as $k => $v) {
+            $fields[$k] = trim((string)$v);
+        }
         $rows[] = $fields;
     }
     return $rows;
 }
 
-/** LDAP-кэш: map логин -> {full_name, email} */
-function vacation_ldap_map(): array
+/** LDAP-кэш: map логин -> {full_name, email} и обратный map e-mail -> логин */
+function vacation_ldap_maps(): array
 {
     $cacheFile = __DIR__ . '/cache/employees.cache';
-    $map = [];
+    $byLogin = [];
+    $byEmail = [];
     if (is_file($cacheFile)) {
         $employees = @unserialize(file_get_contents($cacheFile));
         if (is_array($employees)) {
             foreach ($employees as $emp) {
                 $login = mb_strtolower(trim((string)($emp['login'] ?? '')), 'UTF-8');
+                $email = mb_strtolower(trim((string)($emp['email'] ?? '')), 'UTF-8');
                 if ($login !== '') {
-                    $map[$login] = [
+                    $byLogin[$login] = [
                         'full_name' => trim((string)($emp['full_name'] ?? '')),
-                        'email' => trim((string)($emp['email'] ?? '')),
+                        'email' => $email,
                     ];
+                }
+                if ($email !== '' && $login !== '' && !isset($byEmail[$email])) {
+                    $byEmail[$email] = $login;
                 }
             }
         }
     }
-    return $map;
+    return [$byLogin, $byEmail];
 }
 
 function vacation_ends_with(string $haystack, string $needle): bool
@@ -178,74 +201,111 @@ if (!$rows) {
 }
 
 // Столбцы по порядку: ФИО, отдел, должность, логин, e-mail, лимит, руководитель
-$ldap = vacation_ldap_map();
+list($ldap, $emailToLogin) = vacation_ldap_maps();
 $pdo = db('test');
 /** @var VacationRepository $repo */
 $repo = new VacationRepository($pdo);
 
-$loaded = 0; $notInLdap = 0; $warnings = [];
+$loaded = 0; $notInLdap = 0; $linked = 0; $pending = 0; $warnings = [];
+
 foreach ($rows as $idx => $row) {
-    $fullName = trim((string)($row[0] ?? ''));
-    $department = trim((string)($row[1] ?? ''));
-    $position = trim((string)($row[2] ?? ''));
-    $login = mb_strtolower(trim((string)($row[3] ?? '')), 'UTF-8');
-    $email = trim((string)($row[4] ?? ''));
-    $limitRaw = trim((string)($row[5] ?? ''));
-    $managerRaw = (string)($row[6] ?? '');
+    $lineNo = $idx + 1;
+    try {
+        $fullName = trim((string)($row[0] ?? ''));
+        $department = trim((string)($row[1] ?? ''));
+        $position = trim((string)($row[2] ?? ''));
+        $login = mb_strtolower(trim((string)($row[3] ?? '')), 'UTF-8');
+        $email = trim((string)($row[4] ?? ''));
+        $limitRaw = trim((string)($row[5] ?? ''));
+        $managerRaw = (string)($row[6] ?? '');
 
-    if ($fullName === '' && $login === '') {
-        continue;
-    }
-    if ($login === '') {
-        $warnings[] = 'Строка ' . ($idx + 1) . ': не указан логин — пропущена.';
-        continue;
-    }
+        // строка-заголовок
+        if ($fullName !== '' && mb_strtolower($fullName, 'UTF-8') === 'фио') {
+            continue;
+        }
 
-    $inLdap = isset($ldap[$login]);
-    if (!$inLdap) {
-        $notInLdap++;
-    }
-    if ($fullName === '') {
-        $fullName = $inLdap ? $ldap[$login]['full_name'] : $login;
-    }
-    if ($email === '' && $inLdap) {
-        $email = $ldap[$login]['email'];
-    }
+        if ($fullName === '' && $login === '' && $email === '') {
+            continue;
+        }
 
-    $personalLimit = ($limitRaw !== '') ? (int)$limitRaw : null;
-    if ($personalLimit !== null && ($personalLimit < 1 || $personalLimit > 365)) {
-        $personalLimit = null;
-        $warnings[] = 'Строка ' . ($idx + 1) . ": некорректный лимит для {$login} — проигнорирован.";
-    }
-    $isManager = $managerRaw !== '' ? (int)vacation_bool($managerRaw) : null;
+        // логин не указан — подставляем из LDAP-кэша по e-mail
+        if ($login === '') {
+            if ($email !== '') {
+                $emailKey = mb_strtolower($email, 'UTF-8');
+                if (isset($emailToLogin[$emailKey])) {
+                    $login = $emailToLogin[$emailKey];
+                    $linked++;
+                } else {
+                    // нет в LDAP — создаём «ожидающую» запись, привяжется при первом входе
+                    $login = 'pending:' . $emailKey;
+                    $pending++;
+                }
+            } else {
+                $warnings[] = 'Строка ' . $lineNo . ': нет ни логина, ни e-mail — пропущена.';
+                continue;
+            }
+        }
 
-    $stmt = $pdo->prepare('SELECT id FROM vacation_employees WHERE login = ?');
-    $stmt->execute([$login]);
-    $existing = $stmt->fetchColumn();
+        if (preg_match('/^pending:/', $login)) {
+            $pending++;
+        } elseif (!isset($ldap[$login])) {
+            $notInLdap++;
+        }
 
-    if ($existing) {
-        $pdo->prepare(
-            'UPDATE vacation_employees
-             SET full_name = ?, email = COALESCE(NULLIF(?, \'\'), email),
-                 department = COALESCE(NULLIF(?, \'\'), department),
-                 position = COALESCE(NULLIF(?, \'\'), position),
-                 personal_limit = ?, is_manager = COALESCE(?, is_manager), active = 1,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?'
-        )->execute([$fullName, $email, $department, $position, $personalLimit, $isManager, (int)$existing]);
-        $updated = true;
-    } else {
-        $pdo->prepare(
-            'INSERT INTO vacation_employees (login, full_name, email, department, position, personal_limit, is_manager)
-             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, 0))'
-        )->execute([$login, $fullName, $email, $department, $position, $personalLimit, $isManager]);
+        $inLdap = isset($ldap[$login]);
+        if ($fullName === '') {
+            $fullName = $inLdap ? $ldap[$login]['full_name'] : ($email !== '' ? $email : $login);
+        }
+        if ($email === '' && $inLdap) {
+            $email = $ldap[$login]['email'];
+        }
+
+        $personalLimit = ($limitRaw !== '') ? (int)$limitRaw : null;
+        if ($personalLimit !== null && ($personalLimit < 1 || $personalLimit > 365)) {
+            $personalLimit = null;
+            $warnings[] = 'Строка ' . $lineNo . ": некорректный лимит для {$fullName} — проигнорирован.";
+        }
+        $isManager = $managerRaw !== '' ? (int)vacation_bool($managerRaw) : null;
+
+        // ищем существующую запись: по логину ИЛИ по e-mail (для случаев, когда логин в файле условный)
+        $stmt = $pdo->prepare("SELECT id, login FROM vacation_employees WHERE login = ? OR (? <> '' AND email = ?) ORDER BY id LIMIT 1");
+        $stmt->execute([$login, $email, $email]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($existing) {
+            // не перезаписываем реальный логин условным из файла
+            $loginToSet = (string)$existing['login'];
+            if (preg_match('/^pending:/', $loginToSet) && !preg_match('/^pending:/', $login)) {
+                $loginToSet = $login;
+                if ($pending > 0) { $pending--; }
+            }
+            $pdo->prepare(
+                'UPDATE vacation_employees
+                 SET login = ?, full_name = ?, email = COALESCE(NULLIF(?, \'\'), email),
+                     department = COALESCE(NULLIF(?, \'\'), department),
+                     position = COALESCE(NULLIF(?, \'\'), position),
+                     personal_limit = ?, is_manager = COALESCE(?, is_manager), active = 1,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?'
+            )->execute([$loginToSet, $fullName, $email, $department, $position, $personalLimit, $isManager, (int)$existing['id']]);
+        } else {
+            $pdo->prepare(
+                'INSERT INTO vacation_employees (login, full_name, email, department, position, personal_limit, is_manager)
+                 VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, 0))'
+            )->execute([$login, $fullName, $email, $department, $position, $personalLimit, $isManager]);
+        }
+        $loaded++;
+    } catch (Throwable $rowError) {
+        error_log('vacation_upload: строка ' . $lineNo . ': ' . $rowError->getMessage());
+        $warnings[] = 'Строка ' . $lineNo . ': не удалось сохранить — ' . $rowError->getMessage();
     }
-    $loaded++;
 }
 
 echo json_encode([
     'ok' => true,
     'loaded' => $loaded,
+    'linked' => $linked,
+    'pending' => $pending,
     'not_in_ldap' => $notInLdap,
     'warnings' => array_slice($warnings, 0, 20),
 ], JSON_UNESCAPED_UNICODE);

@@ -40,6 +40,26 @@ final class VacationRepository
             return $row;
         }
 
+        // автопривязка: сотрудник впервые зашёл на сайт — ищем запись,
+        // ожидавшую логин (pending:<e-mail>) или созданную по e-mail из справочника
+        $email = trim((string)($currentUser['email'] ?? ''));
+        if ($email !== '') {
+            $stmt = $this->db->prepare(
+                "SELECT id FROM vacation_employees WHERE email = ? AND email <> '' ORDER BY id LIMIT 1"
+            );
+            $stmt->execute([$email]);
+            $linkedId = $stmt->fetchColumn();
+            if ($linkedId) {
+                $this->db->prepare(
+                    'UPDATE vacation_employees SET login = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+                )->execute([$login, (int)$linkedId]);
+                error_log('vacation: логин ' . $login . ' привязан к справочнику по e-mail #' . (int)$linkedId);
+                $stmt = $this->db->prepare('SELECT * FROM vacation_employees WHERE id = ?');
+                $stmt->execute([(int)$linkedId]);
+                return $stmt->fetch();
+            }
+        }
+
         $fullName = trim((string)($currentUser['full_name'] ?? ''));
         if ($fullName === '') {
             $fullName = $login;

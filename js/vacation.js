@@ -49,7 +49,12 @@
             headers: { 'Content-Type': 'application/json', 'X-Vacation-Request': '1' },
             body: JSON.stringify(payload),
         }).then(function (r) {
-            return r.json().then(function (j) {
+            return r.text().then(function (t) {
+                var j;
+                try { j = JSON.parse(t); }
+                catch (e) {
+                    throw { message: 'Сервер вернул нестандартный ответ (HTTP ' + r.status + '). Подробности — в логах PHP.' };
+                }
                 if (!r.ok) { throw j; }
                 return j;
             });
@@ -753,15 +758,31 @@
         fd.append('csrf', CSRF);
         fd.append('file', f);
         fetch('vacation_upload.php', { method: 'POST', body: fd })
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                return r.text().then(function (t) {
+                    var d;
+                    try { d = JSON.parse(t); }
+                    catch (e) {
+                        throw { message: 'Сервер вернул нестандартный ответ (HTTP ' + r.status + '). Подробности — в логах PHP (/var/log/apache2/error.log).' };
+                    }
+                    return d;
+                });
+            })
             .then(function (d) {
                 if (d.ok) {
-                    toast('Загружено сотрудников: ' + d.loaded + (d.not_in_ldap ? ', не найдены в LDAP: ' + d.not_in_ldap : ''), 'ok');
+                    var parts = ['Загружено сотрудников: ' + d.loaded];
+                    if (d.linked) parts.push('логинов подставлено из LDAP: ' + d.linked);
+                    if (d.pending) parts.push('ожидают привязки по e-mail: ' + d.pending);
+                    if (d.not_in_ldap) parts.push('не найдены в LDAP: ' + d.not_in_ldap);
+                    toast(parts.join(', '), 'ok');
+                    if (d.warnings && d.warnings.length) {
+                        openModalText('Предупреждения при загрузке', d.warnings.join('\n'));
+                    }
                     loadAdmin();
                 } else {
                     toast(d.message || 'Ошибка загрузки', 'error');
                 }
-            }).catch(function () { toast('Ошибка загрузки файла', 'error'); });
+            }).catch(function (err) { toast(err && err.message ? err.message : 'Ошибка загрузки файла', 'error'); });
     });
 
     /* ---------- модалка текста ---------- */

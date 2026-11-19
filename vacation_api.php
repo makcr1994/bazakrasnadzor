@@ -222,14 +222,26 @@ try {
             } else {
                 $department = $repo->managerDepartment($employee['login']);
                 $groupIds = $repo->employeesInOwnGroups($employee['login']);
-                if ($groupIds) {
-                    // руководитель сам составил список подчинённых в группе — показываем его
-                    $employees = $repo->employeesByIds($groupIds);
-                    $department = 'группа подчинённых (' . count($groupIds) . ')';
-                } elseif ($department !== null && $department !== '') {
+                $employees = [];
+                if ($department !== null && $department !== '') {
+                    // весь отдел руководителя — сразу, независимо от заявок
                     $employees = $repo->departmentEmployees($department);
-                } else {
-                    $employees = [];
+                }
+                if ($groupIds) {
+                    // плюс те, кого руководитель добавил в свои группы
+                    $byId = [];
+                    foreach ($employees as $e) {
+                        $byId[(int)$e['id']] = true;
+                    }
+                    foreach ($repo->employeesByIds($groupIds) as $e) {
+                        if (empty($byId[(int)$e['id']])) {
+                            $employees[] = $e;
+                        }
+                    }
+                    $department = ($department !== null && $department !== '' ? $department : 'Группа')
+                        . ' + группа (' . count($groupIds) . ')';
+                } elseif (!$employees) {
+                    $department = null;
                 }
             }
             $rows = [];

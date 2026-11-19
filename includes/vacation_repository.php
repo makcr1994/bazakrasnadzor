@@ -97,7 +97,7 @@ final class VacationRepository
     public function departmentEmployees(string $department): array
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM vacation_employees WHERE department = ? AND active = 1 ORDER BY full_name'
+            "SELECT * FROM vacation_employees WHERE TRIM(department) = TRIM(?) AND active = 1 ORDER BY full_name"
         );
         $stmt->execute([$department]);
         return $stmt->fetchAll();

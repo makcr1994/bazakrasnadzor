@@ -24,8 +24,17 @@ if ($sql === false) {
     exit(1);
 }
 
+// Сначала удаляем строки-комментарии: иначе стейт, начинающийся с '--',
+// отбрасывался целиком вместе с CREATE TABLE
+$lines = preg_split('/\R/u', $sql);
+$lines = array_values(array_filter($lines, function ($l) {
+    $t = trim($l);
+    return $t !== '' && strpos($t, '--') !== 0;
+}));
+$sql = implode("\n", $lines);
+
 foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
-    if ($statement === '' || strpos($statement, '--') === 0) {
+    if ($statement === '') {
         continue;
     }
     $pdo->exec($statement);

@@ -103,6 +103,17 @@
                 cur.setDate(cur.getDate() + 1);
             }
         });
+        var bonusCovered = {};  // дни интервалов с надбавкой
+        (own || []).concat(others || []).forEach(function (iv) {
+            if (!+iv.bonus_requested) return;
+            var cur = new Date(iv.start_date + 'T00:00:00');
+            var stop = new Date(iv.end_date + 'T00:00:00');
+            while (cur <= stop) {
+                var iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+                bonusCovered[iso] = true;
+                cur.setDate(cur.getDate() + 1);
+            }
+        });
         var ownCovered = {};
         (own || []).forEach(function (iv) {
             var cur = new Date(iv.start_date + 'T00:00:00');
@@ -144,6 +155,7 @@
                         if (iso < todayIso) cls += ' vac-past';
                         var span = el('span', cls, String(day));
                         span.title = iso;
+                        if (bonusCovered[iso]) span.classList.add('vac-bonus');
                         if (ownCovered[iso]) span.classList.add('vac-owned');
                         var coveredIds = covered[iso] ? Object.keys(covered[iso]) : [];
                         if (coveredIds.length) {
@@ -214,7 +226,7 @@
             txt.appendChild(el('div', 'vac-legend-dep', c.department || ''));
             var periods = el('div', 'vac-legend-periods');
             (perEmp[c.id] || []).forEach(function (iv) {
-                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '')));
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '') + (+iv.bonus_requested ? ' · ★ надбавка' : '')));
             });
             if (!(perEmp[c.id] || []).length) {
                 periods.appendChild(el('span', '', 'нет заявок'));
@@ -477,7 +489,15 @@
             td.appendChild(dot); tr.appendChild(td);
             td = document.createElement('td'); td.textContent = e.limit; tr.appendChild(td);
             td = document.createElement('td'); td.textContent = e.used; tr.appendChild(td);
-            td = document.createElement('td'); td.textContent = e.has_bonus ? '✓' : ''; tr.appendChild(td);
+            td = document.createElement('td');
+            var bonusPeriods = (d.intervals || []).filter(function (iv) {
+                return iv.employee_id === e.id && +iv.bonus_requested;
+            }).map(function (iv) { return fmtRange(iv.start_date, iv.end_date); });
+            if (bonusPeriods.length) {
+                var bp = el('span', 'vac-bonus-periods', '★ ' + bonusPeriods.join('; '));
+                td.appendChild(bp);
+            }
+            tr.appendChild(td);
             td = document.createElement('td');
             var b = el('span', 'vac-badge ' + (STATUS_CLASSES[e.status] || 'vac-b-draft'), e.status ? STATUS_NAMES[e.status] : '—');
             td.appendChild(b); tr.appendChild(td);
@@ -528,7 +548,7 @@
             var withNames = busy.map(function (iv) {
                 var name = iv.full_name || ((d.employees.find(function (e) { return e.id === iv.employee_id; }) || {}).full_name) || ('#' + iv.employee_id);
                 var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
-                return (st ? st + ' · ' : '') + name;
+                return (st ? st + ' · ' : '') + name + (+iv.bonus_requested ? ' · ★ надбавка' : '');
             });
             var order = { approved: 0, submitted: 1, returned: 2, draft: 3 };
             withNames.sort(function (a, b) {
@@ -571,7 +591,7 @@
             txt.appendChild(el('div', 'vac-legend-dep', e.position || e.department || ''));
             var periods = el('div', 'vac-legend-periods');
             (perEmp[e.id] || []).forEach(function (iv) {
-                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '')));
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '') + (+iv.bonus_requested ? ' · ★ надбавка' : '')));
             });
             if (!(perEmp[e.id] || []).length) {
                 periods.appendChild(el('span', '', 'нет заявок'));

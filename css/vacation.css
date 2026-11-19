@@ -282,3 +282,24 @@ a.vac-btn { text-decoration: none; display: inline-block; }
     line-height: 1.45;
     pointer-events: none;
 }
+
+/* Дни отпуска с надбавкой: золотая звёздочка в углу */
+.vac-day.vac-bonus {
+    position: relative;
+}
+.vac-day.vac-bonus::after {
+    content: '★';
+    position: absolute;
+    top: -4px;
+    right: -1px;
+    font-size: 9px;
+    line-height: 1;
+    color: #d4a017;
+    text-shadow: 0 0 2px rgba(255, 255, 255, .8);
+    pointer-events: none;
+}
+.vac-bonus-periods {
+    color: #d4a017;
+    font-weight: 600;
+    font-size: 12px;
+}

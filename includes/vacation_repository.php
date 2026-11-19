@@ -571,7 +571,7 @@ final class VacationRepository
         }
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $this->db->prepare(
-            "SELECT vr.employee_id, e.full_name, vi.start_date, vi.end_date, vi.days, vi.status, vr.status AS request_status
+            "SELECT vr.employee_id, e.full_name, vi.start_date, vi.end_date, vi.days, vi.status, vi.bonus_requested, vr.status AS request_status
              FROM vacation_intervals vi
              JOIN vacation_requests vr ON vr.id = vi.request_id
              JOIN vacation_employees e ON e.id = vr.employee_id
@@ -588,7 +588,7 @@ final class VacationRepository
         $stmt = $this->db->prepare(
             "SELECT vr.id AS request_id, vr.reviewed_by, e.full_name, e.department,
                     GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
-                        CONCAT(DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
+                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '\u2605 ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
                         END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
                     COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days
              FROM vacation_requests vr

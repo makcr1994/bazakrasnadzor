@@ -1,16 +1,14 @@
 <?php
 /**
- * Документы «График отпусков».
+ * Документы «График отпусков». НЕ использует ZipArchive (на сервере он недоступен):
+ * чтение и сборка DOCX-архива выполняются классом ZipNative на чистом PHP
+ * (deflate — через gzinflate, сборка — методом store без сжатия).
  *
  * GET  vacation_doc.php?interval_id=N                      — скачать заполненное уведомление (DOCX)
  *      по своему интервалу (кадровик/админ — по любому).
  * GET  vacation_doc.php?action=download_template&doc_type=notice — скачать исходный шаблон
  *      для правки в Word (кадровик/админ).
  * POST vacation_doc.php (multipart, action=upload_template) — загрузить шаблон (кадровик/админ).
- *
- * Подстановка плейсхолдеров {{KEY}} выполняется в word/document.xml и заголовках/подвалах.
- * Порядок: сначала берётся шаблон, загруженный через интерфейс (последний по типу),
- * если его нет — файл templates/<doc_type>_template.docx из каталога сайта.
  */
 
 declare(strict_types=1);
@@ -23,6 +21,74 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/vacation_repository.php';
 
 secure_session_start();
+
+/** Мини-реализация ZIP (только то, что нужно для DOCX): чтение deflate/store + сборка store. */
+final class ZipNative
+{
+    /** @return array<string,string> имя файла внутри архива => содержимое */
+    public static function extractAll(string $bytes): array
+    {
+        $eocdPos = strrpos($bytes, "PK\x05\x06");
+        if ($eocdPos === false) {
+            throw new RuntimeException('Файл не является ZIP-архивом.');
+        }
+        $e = unpack('Vsig/vdisk/vcddisk/ventries_disk/vtotal/Vcdsize/Vcdoffset/vcomment', substr($bytes, $eocdPos, 22));
+        $pos = $e['cdoffset'];
+        $files = [];
+        for ($i = 0; $i < $e['total']; $i++) {
+            if (substr($bytes, $pos, 4) !== "PK\x01\x02") {
+                throw new RuntimeException('Повреждённая структура ZIP (центральный каталог).');
+            }
+            $h = unpack('Vsig/vmade/vneed/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnamelen/vextralen/vcommentlen/vdiskn/viattr/Veattr/Vlocal', substr($bytes, $pos, 46));
+            $name = substr($bytes, $pos + 46, $h['namelen']);
+            $pos += 46 + $h['namelen'] + $h['extralen'] + $h['commentlen'];
+            $lo = $h['local'];
+            $lh = unpack('Vsig/vver/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnamelen/vextralen', substr($bytes, $lo, 30));
+            $dataStart = $lo + 30 + $lh['namelen'] + $lh['extralen'];
+            // для потоковых ZIP (бит 3) размеры берём из центрального каталога
+            $csize = ($lh['flags'] & 0x08) ? $h['csize'] : $lh['csize'];
+            $method = ($lh['flags'] & 0x08) ? $h['method'] : $lh['method'];
+            $raw = substr($bytes, $dataStart, $csize);
+            if ((int)$method === 8) {
+                $content = gzinflate($raw);
+                if ($content === false) {
+                    throw new RuntimeException('Не удалось распаковать запись ' . $name . '.');
+                }
+            } else {
+                $content = $raw;
+            }
+            if (substr($name, -1) === '/') {
+                continue; // каталог
+            }
+            $files[$name] = (string)$content;
+        }
+        return $files;
+    }
+
+    /** Собирает ZIP (метод store, без сжатия) из массива имя => содержимое. */
+    public static function buildZip(array $files): string
+    {
+        $t = getdate();
+        $dosTime = (($t['hours'] & 0x1f) << 11) | (($t['minutes'] & 0x3f) << 5) | (($t['seconds'] >> 1) & 0x1f);
+        $dosDate = ((($t['year'] - 1980) & 0x7f) << 9) | (($t['mon'] & 0xf) << 5) | ($t['mday'] & 0x1f);
+        $out = '';
+        $cd = '';
+        $offset = 0;
+        foreach ($files as $name => $content) {
+            $nb = str_replace('\\', '/', (string)$name);
+            $content = (string)$content;
+            $crc = (int)sprintf('%u', crc32($content));
+            $len = strlen($content);
+            $out .= pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, $dosTime, $dosDate, $crc, $len, $len, strlen($nb), 0)
+                  . $nb . $content;
+            $cd .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, $dosTime, $dosDate, $crc, $len, $len, strlen($nb), 0, 0, 0, 0, 0, $offset)
+                 . $nb;
+            $offset += 30 + strlen($nb) + $len;
+        }
+        $out .= $cd . pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files), strlen($cd), $offset, 0);
+        return $out;
+    }
+}
 
 function doc_json(array $body, int $status = 200): void
 {
@@ -54,17 +120,14 @@ function doc_months(): array
             7 => 'июля', 8 => 'августа', 9 => 'сентября', 10 => 'октября', 11 => 'ноября', 12 => 'декабря'];
 }
 
+/** full_name хранится как «Фамилия Имя Отчество» — разбираем на части. */
 function doc_name_parts(string $fullName): array
 {
-    // full_name хранится как «Фамилия Имя Отчество»
     $parts = preg_split('/\s+/u', trim($fullName)) ?: [];
-    $surname = $parts[0] ?? '';
-    $name = $parts[1] ?? '';
-    $patronymic = $parts[2] ?? '';
-    return [$surname, $name, $patronymic];
+    return [$parts[0] ?? '', $parts[1] ?? '', $parts[2] ?? ''];
 }
 
-/** Фамилия в дательном падеже по типовым окончаниям. Сложные случаи — как есть (правятся в Word). */
+/** Фамилия в дательном падеже по типовым окончаниям. Сложные случаи остаются как есть (правятся в Word). */
 function doc_dative_surname(string $surname): string
 {
     $s = trim($surname);
@@ -80,7 +143,7 @@ function doc_dative_surname(string $surname): string
     return $s;
 }
 
-/** Должность в дательном падеже: склоняем только первое слово, остальное не трогаем. */
+/** Должность в дательном падеже: склоняем только первое слово, остальное — как есть. */
 function doc_dative_position(string $position): string
 {
     $pos = trim($position);
@@ -105,7 +168,7 @@ function doc_date_range(string $start, string $end): string
     $m = doc_months();
     $d1 = strtotime($start);
     $d2 = strtotime($end);
-    if (!$d1 || !$d2) return date('j.n.Y', strtotime($start)) . '–' . date('j.n.Y', strtotime($end));
+    if (!$d1 || !$d2) return date('j.n.Y', (int)$d1) . '–' . date('j.n.Y', (int)$d2);
     $j1 = (int)date('j', $d1); $n1 = (int)date('n', $d1); $y1 = (int)date('Y', $d1);
     $j2 = (int)date('j', $d2); $n2 = (int)date('n', $d2); $y2 = (int)date('Y', $d2);
     if ($j1 === $j2)   return $j1 . ' ' . $m[$n1] . ' ' . $y1 . ' года.';
@@ -113,61 +176,21 @@ function doc_date_range(string $start, string $end): string
     return 'с ' . $j1 . ' ' . $m[$n1] . ' ' . $y1 . ' по ' . $j2 . ' ' . $m[$n2] . ' ' . $y2 . ' года.';
 }
 
-/** Подстановка плейсхолдеров в DOCX (замена в XML-частях архива). */
+/** Подстановка плейсхолдеров {{KEY}} в XML-части DOCX. */
 function docx_render(string $content, array $subs): string
 {
-    if (!class_exists('ZipArchive')) {
-        throw new RuntimeException('Расширение PHP ZipArchive недоступно на сервере.');
+    $files = ZipNative::extractAll($content);
+    if (!isset($files['word/document.xml'])) {
+        throw new RuntimeException('В шаблоне нет word/document.xml — это не DOCX.');
     }
-    $src = tempnam(sys_get_temp_dir(), 'docx_src_');
-    $dst = tempnam(sys_get_temp_dir(), 'docx_dst_');
-    file_put_contents($src, $content);
-    @unlink($dst);
-
-    $zip = new ZipArchive();
-    if ($zip->open($src) !== true) {
-        @unlink($src);
-        throw new RuntimeException('Не удалось прочитать шаблон DOCX.');
-    }
-    if (!$zip->extractTo($dst)) {
-        $zip->close();
-        @unlink($src);
-        throw new RuntimeException('Не удалось распаковать шаблон DOCX.');
-    }
-    $zip->close();
-
-    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dst));
-    foreach ($it as $file) {
-        if (!$file->isFile()) continue;
-        $rel = str_replace('\\', '/', substr($file->getPathname(), strlen($dst) + 1));
-        if (!preg_match('~^word/(document|header\d+|footer\d+)\.xml$~', $rel)) continue;
-        $xml = file_get_contents($file->getPathname());
-        if ($xml === false) continue;
+    foreach ($files as $name => &$xml) {
+        if (!preg_match('~^word/(document|header\d+|footer\d+)\.xml$~', $name)) continue;
         foreach ($subs as $key => $val) {
-            $xml = str_replace('{{' . $key . '}}', htmlspecialchars($val, ENT_XML1, 'UTF-8'), $xml);
+            $xml = str_replace('{{' . $key . '}}', htmlspecialchars((string)$val, ENT_XML1, 'UTF-8'), $xml);
         }
-        file_put_contents($file->getPathname(), $xml);
     }
-
-    // пересборка архива
-    $out = tempnam(sys_get_temp_dir(), 'docx_out_');
-    @unlink($out);
-    $new = new ZipArchive();
-    if ($new->open($out, ZipArchive::CREATE) !== true) {
-        throw new RuntimeException('Не удалось собрать DOCX.');
-    }
-    $it2 = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dst));
-    foreach ($it2 as $file) {
-        if (!$file->isFile()) continue;
-        $rel = substr($file->getPathname(), strlen($dst) + 1);
-        $new->addFile($file->getPathname(), $rel);
-    }
-    $new->close();
-    $res = file_get_contents($out);
-    @unlink($src);
-    @unlink($out);
-    if ($res === false) throw new RuntimeException('Не удалось собрать DOCX.');
-    return $res;
+    unset($xml);
+    return ZipNative::buildZip($files);
 }
 
 /* ---------- Основная логика ---------- */
@@ -205,17 +228,17 @@ if ($method === 'POST') {
     if (!preg_match('/\.docx$/iu', (string)$file['name'])) {
         doc_json(['ok' => false, 'message' => 'Нужен файл .docx (не .doc). Сохраните документ в формате DOCX.'], 400);
     }
-    if (!class_exists('ZipArchive')) {
-        doc_json(['ok' => false, 'message' => 'Расширение PHP ZipArchive недоступно.'], 500);
-    }
-    $z = new ZipArchive();
-    if ($z->open($file['tmp_name']) !== true || $z->locateName('word/document.xml') === false) {
-        doc_json(['ok' => false, 'message' => 'Файл не является документом DOCX.'], 400);
-    }
-    $z->close();
     $content = file_get_contents($file['tmp_name']);
     if ($content === false) {
         doc_json(['ok' => false, 'message' => 'Не удалось прочитать файл.'], 500);
+    }
+    try {
+        $check = ZipNative::extractAll($content);
+    } catch (Throwable $e) {
+        doc_json(['ok' => false, 'message' => 'Файл не является документом DOCX: ' . $e->getMessage()], 400);
+    }
+    if (!isset($check['word/document.xml'])) {
+        doc_json(['ok' => false, 'message' => 'В файле нет word/document.xml — это не DOCX.'], 400);
     }
     $repo->templateSave($type, (string)$file['name'], $content, $currentUser);
     doc_json(['ok' => true]);
@@ -269,18 +292,16 @@ if (!$owner) doc_fail('Сотрудник не найден.', 404);
 $type = doc_template_type($_GET['doc_type'] ?? 'notice');
 $row = $repo->templateLatest($type);
 if ($row) {
-    $templateName = (string)$row['filename'];
     $content = (string)$row['content'];
 } else {
     $path = __DIR__ . '/templates/' . $type . '_template.docx';
     if (!is_file($path)) doc_fail('Шаблон не загружен: загрузите его в «Настройках» или положите файл templates/' . $type . '_template.docx.', 404);
-    $templateName = basename($path);
     $content = (string)file_get_contents($path);
 }
 
 [$surname, $name, $patronymic] = doc_name_parts((string)$owner['full_name']);
 $initials = mb_substr($name, 0, 1) . '.' . ($patronymic !== '' ? mb_substr($patronymic, 0, 1) . '.' : '');
-$fioInitials = $surname . ' ' . $initials;
+$fioInitials = trim($surname . ' ' . $initials);
 $fioDative = doc_dative_surname($surname) . ' ' . $initials;
 $greetingWord = (preg_match('/на$/u', mb_strtolower($patronymic))) ? 'Уважаемая' : 'Уважаемый';
 $noticeDate = '«' . date('j') . '».' . date('m.Y');

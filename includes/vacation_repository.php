@@ -562,7 +562,7 @@ final class VacationRepository
             "SELECT vr.id AS request_id, vr.reviewed_by, e.full_name, e.department,
                     GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
                         CONCAT(DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
-                        ORDER BY vi.start_date SEPARATOR ', ') AS periods,
+                        END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
                     COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days
              FROM vacation_requests vr
              JOIN vacation_employees e ON e.id = vr.employee_id

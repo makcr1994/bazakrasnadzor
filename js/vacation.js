@@ -158,7 +158,7 @@
                         }
                         if (opts.onDate && !hol[iso] && iso >= todayIso) {
                             (function (iso2) {
-                                span.addEventListener('click', function () { opts.onDate(iso2); });
+                                span.addEventListener('click', function (evt) { opts.onDate(iso2, evt); });
                             })(iso);
                         }
                         if (opts.selectedIsoStart === iso) span.classList.add('vac-sel-start');
@@ -201,6 +201,9 @@
         var perEmp = {};
         STATE.colleague_intervals.forEach(function (iv) {
             (perEmp[iv.employee_id] = perEmp[iv.employee_id] || []).push(iv);
+        });
+        Object.keys(perEmp).forEach(function (k) {
+            perEmp[k].sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; });
         });
         STATE.colleagues.forEach(function (c) {
             var item = el('div', 'vac-legend-item');
@@ -461,7 +464,14 @@
             var tr = document.createElement('tr');
             var td;
             td = document.createElement('td'); td.textContent = e.full_name; tr.appendChild(td);
-            td = document.createElement('td'); td.textContent = e.position || '—'; tr.appendChild(td);
+            td = document.createElement('td');
+            var dot = el('div', 'vac-dot');
+            dot.style.background = paletteFor(e.id);
+            dot.style.width = '18px';
+            dot.style.height = '18px';
+            dot.style.borderRadius = '50%';
+            dot.title = e.position || '';
+            td.appendChild(dot); tr.appendChild(td);
             td = document.createElement('td'); td.textContent = e.limit; tr.appendChild(td);
             td = document.createElement('td'); td.textContent = e.used; tr.appendChild(td);
             td = document.createElement('td'); td.textContent = e.has_bonus ? '✓' : ''; tr.appendChild(td);
@@ -497,27 +507,45 @@
         d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
         renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], d.intervals, colors, {
             solidColors: true,
-            onDate: function (iso) { mgrOnDate(iso); }
+            onDate: function (iso, evt) { mgrOnDate(iso, evt); }
         });
 
         renderMgrLegend(d);
         renderGroups(d);
     }
 
-    function mgrOnDate(iso) {
+    function mgrOnDate(iso, evt) {
         var d = MANAGER;
         var busy = (d.intervals || []).filter(function (iv) { return iv.start_date <= iso && iv.end_date >= iso; });
-        var box = $('#mgrDayInfo');
         var label = iso.split('-').reverse().join('.');
+        var text;
         if (!busy.length) {
-            box.textContent = label + ': свободно';
-            return;
+            text = label + ': свободно';
+        } else {
+            var withNames = busy.map(function (iv) {
+                var name = iv.full_name || ((d.employees.find(function (e) { return e.id === iv.employee_id; }) || {}).full_name) || ('#' + iv.employee_id);
+                var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
+                return (st ? st + ' · ' : '') + name;
+            });
+            var order = { approved: 0, submitted: 1, returned: 2, draft: 3 };
+            withNames.sort(function (a, b) {
+                var ka = a.split(' · ')[0], kb = b.split(' · ')[0];
+                return (order[ka] !== undefined ? order[ka] : 9) - (order[kb] !== undefined ? order[kb] : 9);
+            });
+            text = label + ' — отпуск: ' + withNames.join(', ');
         }
-        box.textContent = label + ' — заняты: ' + busy.map(function (iv) {
-            var name = iv.full_name || ((d.employees.find(function (e) { return e.id === iv.employee_id; }) || {}).full_name) || ('#' + iv.employee_id);
-            var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
-            return name + (st ? ' (' + st + ')' : '');
-        }).join(', ');
+        $('#mgrDayInfo').textContent = text;
+        // всплывающее окно рядом с выбранным днём
+        $all('.vac-daytip').forEach(function (t) { t.remove(); });
+        var tip = el('div', 'vac-daytip', text);
+        document.body.appendChild(tip);
+        if (evt && evt.clientX !== undefined) {
+            var x = Math.min(evt.clientX + 12, window.innerWidth - tip.offsetWidth - 10);
+            var y = Math.min(evt.clientY + 14, window.innerHeight - tip.offsetHeight - 10);
+            tip.style.left = x + 'px';
+            tip.style.top = y + 'px';
+        }
+        setTimeout(function () { tip.remove(); }, 6000);
     }
 
     function renderMgrLegend(d) {
@@ -526,6 +554,9 @@
         var perEmp = {};
         (d.intervals || []).forEach(function (iv) {
             (perEmp[iv.employee_id] = perEmp[iv.employee_id] || []).push(iv);
+        });
+        Object.keys(perEmp).forEach(function (k) {
+            perEmp[k].sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; });
         });
         var list = el('div', 'vac-legend');
         d.employees.forEach(function (e) {
@@ -561,6 +592,7 @@
     function renderGroups(d) {
         var box = $('#mgrGroups');
         box.innerHTML = '';
+        var people = (d.names && d.names.length) ? d.names : d.employees;
         d.groups.forEach(function (g) {
             var card = el('div', 'vac-group');
             var head = el('div', 'vac-group-head');
@@ -589,7 +621,7 @@
             var listId = 'vacEmpList' + g.id;
             var dl = el('datalist');
             dl.id = listId;
-            d.employees.forEach(function (e) {
+            people.forEach(function (e) {
                 var o = document.createElement('option');
                 o.value = e.full_name;
                 dl.appendChild(o);
@@ -604,8 +636,8 @@
             btn.addEventListener('click', function () {
                 var q = inp.value.trim().toLowerCase();
                 if (!q) { toast('Введите ФИО сотрудника', 'error'); return; }
-                var exact = d.employees.filter(function (e) { return e.full_name.toLowerCase() === q; });
-                var part = d.employees.filter(function (e) { return e.full_name.toLowerCase().indexOf(q) !== -1; });
+                var exact = people.filter(function (e) { return e.full_name.toLowerCase() === q; });
+                var part = people.filter(function (e) { return e.full_name.toLowerCase().indexOf(q) !== -1; });
                 var target = exact.length === 1 ? exact[0] : (exact.length ? null : (part.length === 1 ? part[0] : null));
                 if (!target) {
                     toast(part.length > 1 ? 'Уточните ФИО: ' + part.slice(0, 5).map(function (e) { return e.full_name; }).join(', ') : 'Сотрудник «' + inp.value.trim() + '» не найден', 'error');

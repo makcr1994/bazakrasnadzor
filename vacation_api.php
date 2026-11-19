@@ -274,11 +274,19 @@ try {
                 $deptIntervals = $stmt->fetchAll();
             }
             $intervals = [];
+            $allNames = [];
+            foreach ($repo->allEmployees() as $e) {
+                $allNames[] = [
+                    'id' => (int)$e['id'],
+                    'full_name' => $e['full_name'],
+                ];
+            }
             vacation_response(200, [
                 'ok' => true,
                 'department' => $department ?? 'Все отделы (администратор)',
                 'year' => $year,
                 'employees' => $rows,
+                'names' => $allNames,
                 'intervals' => $deptIntervals,
                 'groups' => $repo->allGroups(),
                 'holidays' => $repo->holidaysForYear($year),

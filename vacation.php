@@ -121,7 +121,7 @@ $vacCsrf = csrf_token();
             <p class="vac-info" style="margin-top:0">Утвердите или верните график с обязательным комментарием. Отметка ✓ в столбце «Надбавка» — сотрудник просит надбавку за один из периодов.</p>
             <div class="vac-table-wrap">
               <table class="vac-table" id="mgrTable">
-                <thead><tr><th>Сотрудник</th><th>Должность</th><th class="vac-num">Лимит</th><th class="vac-num">Выбрано</th><th class="vac-num">Надбавка</th><th>Статус</th><th>Действия</th></tr></thead>
+                <thead><tr><th>Сотрудник</th><th>Цвет</th><th class="vac-num">Лимит</th><th class="vac-num">Выбрано</th><th class="vac-num">Надбавка</th><th>Статус</th><th>Действия</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>

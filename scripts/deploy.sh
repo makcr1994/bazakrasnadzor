@@ -19,6 +19,5 @@ rsync -rlptD --delete \
   "$SRC"/ "$DOCROOT"/
 
 # Права: каталоги 755, файлы 644, владелец как у веб-сервера
-chown -R www-data:www-data "$DOCROOT" 2>/dev/null || echo "ВНИМАНИЕ: chown не выполнен (нет прав) — проверьте владельца файлов"
 
 echo "Deploy OK: $(date)"

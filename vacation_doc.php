@@ -317,7 +317,7 @@ if ($method === 'POST') {
         doc_json(['ok' => false, 'message' => 'В файле нет word/document.xml — это не DOCX.'], 400);
     }
     try {
-        $repo->templateSave($type, (string)$file['name'], $content, $currentUser);
+        $repo->templateSave($type, (string)$file['name'], $content, (string)($employee['login'] ?? ''));
     } catch (Throwable $e) {
         error_log('vacation_doc upload_template: ' . $e->__toString());
         $detail = ($isHr || $isAdmin) ? doc_admin_detail($e) : '';

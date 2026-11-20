@@ -42,6 +42,8 @@
     }
     function api(action, payload) {
         payload = payload || {};
+        if (payload.year === undefined && typeof YEAR === 'number' && YEAR) payload.year = YEAR;
+        payload = payload || {};
         payload.action = action;
         payload.csrf = CSRF;
         return fetch('vacation_api.php', {
@@ -103,6 +105,17 @@
                 cur.setDate(cur.getDate() + 1);
             }
         });
+        var unpaidCovered = {}; // дни интервалов «без сохранения зарплаты»
+        (own || []).concat(others || []).forEach(function (iv) {
+            if (!+iv.unpaid) return;
+            var cur = new Date(iv.start_date + 'T00:00:00');
+            var stop = new Date(iv.end_date + 'T00:00:00');
+            while (cur <= stop) {
+                var iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+                unpaidCovered[iso] = true;
+                cur.setDate(cur.getDate() + 1);
+            }
+        });
         var bonusCovered = {};  // дни интервалов с надбавкой
         (own || []).concat(others || []).forEach(function (iv) {
             if (!+iv.bonus_requested) return;
@@ -156,6 +169,7 @@
                         var span = el('span', cls, String(day));
                         span.title = iso;
                         if (bonusCovered[iso]) span.classList.add('vac-bonus');
+                        if (unpaidCovered[iso]) span.classList.add('vac-unpaid');
                         if (ownCovered[iso]) span.classList.add('vac-owned');
                         var coveredIds = covered[iso] ? Object.keys(covered[iso]) : [];
                         if (coveredIds.length) {
@@ -189,7 +203,18 @@
     }
 
     /* ---------- вкладки ---------- */
+    var currentTab = 'my';
+    function switchYear(y) {
+        y = +y;
+        if (!y || y === YEAR) return;
+        loadState(y).then(function () {
+            renderMy();
+            showTab(currentTab);
+            toast('Год переключён: ' + y, 'ok');
+        }).catch(function () {});
+    }
     function showTab(name) {
+        currentTab = name;
         $all('.vac-tab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.tab === name); });
         $all('.vac-view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
         if (name === 'manager') loadManager();
@@ -296,10 +321,12 @@
         renderMyCalendar();
     }
 
+    var NOTE14 = 'Перенос согласованного отпуска: заявление необходимо подать не позднее чем за 14 дней до начала отпуска, иначе оплата отпускных не будет произведена до его начала.';
     function renderIntervals() {
         var box = $('#vacIntervals');
         box.innerHTML = '';
         var list = el('div', 'vac-interval-list');
+        list.appendChild(el('div', 'vac-fixed-note', NOTE14));
         var active = STATE.intervals.filter(function (i) { return i.status === 'active'; });
         if (!active.length) {
             list.appendChild(el('div', 'vac-legend-empty', 'Интервалы ещё не добавлены. Кликните по дате начала, затем по дате окончания в календаре.'));
@@ -309,9 +336,11 @@
             row.appendChild(el('span', 'vac-int-range', fmtRu(i.start_date) + ' – ' + fmtRu(i.end_date)));
             row.appendChild(el('span', 'vac-int-days', i.days + ' дн.'));
             if (+i.bonus_requested) row.appendChild(el('span', 'vac-int-bonus', 'надбавка'));
+            if (+i.unpaid) row.appendChild(el('span', 'vac-int-unpaid', 'без содержания'));
             if (i.employee_comment) row.appendChild(el('span', 'vac-int-days', i.employee_comment));
+            var ownStatus = i.request_status || (STATE.request ? STATE.request.status : null);
             var act = el('div', 'vac-int-actions');
-            if (STATE.request && (STATE.request.status === 'draft' || STATE.request.status === 'returned')) {
+            if (ownStatus === 'draft' || ownStatus === 'returned') {
                 var edit = el('button', 'vac-btn vac-btn-sm', 'Изменить');
                 edit.addEventListener('click', function () { beginEditInterval(i); });
                 var del = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Удалить');
@@ -331,13 +360,21 @@
                 });
                 act.appendChild(replace); act.appendChild(cancel);
             }
-            var notice = el('a', 'vac-btn vac-btn-sm', 'Уведомление (DOCX)');
-            notice.href = 'vacation_doc.php?interval_id=' + i.id;
-            notice.setAttribute('download', '');
-            notice.title = 'Скачать уведомление о времени начала отпуска для печати';
-            act.appendChild(notice);
-            var reqStatus = STATE.request ? STATE.request.status : null;
-            if ((reqStatus === 'transfer_pending' || reqStatus === 'hr_review') && +i.is_transfer) {
+            if (+i.unpaid) {
+                var claim = el('a', 'vac-btn vac-btn-sm', 'Заявление (DOCX)');
+                claim.href = 'vacation_doc.php?interval_id=' + i.id + '&doc_type=unpaid';
+                claim.setAttribute('download', '');
+                claim.title = 'Скачать заявление на отпуск без сохранения зарплаты';
+                act.appendChild(claim);
+            } else {
+                var notice = el('a', 'vac-btn vac-btn-sm', 'Уведомление (DOCX)');
+                notice.href = 'vacation_doc.php?interval_id=' + i.id;
+                notice.setAttribute('download', '');
+                notice.title = 'Скачать уведомление о времени начала отпуска для печати';
+                act.appendChild(notice);
+            }
+            var reqStatus = ownStatus;
+            if ((reqStatus === 'transfer_pending' || reqStatus === 'hr_review') && +i.is_transfer && !+i.unpaid) {
                 var tr = el('a', 'vac-btn vac-btn-sm', 'Документ о переносе (DOCX)');
                 tr.href = 'vacation_doc.php?interval_id=' + i.id + '&doc_type=transfer';
                 tr.setAttribute('download', '');
@@ -375,6 +412,7 @@
     function beginEditInterval(i) {
         selStart = i.start_date; selEnd = i.end_date;
         $('#fBonus').checked = +i.bonus_requested === 1;
+        if ($('#fUnpaid')) { $('#fUnpaid').checked = +i.unpaid === 1; $('#fUnpaid').disabled = true; $('#fBonus').disabled = +i.unpaid === 1; }
         $('#fComment').value = i.employee_comment || '';
         $('#fEditId').value = i.id;
         $('#vacFormTitle').textContent = 'Изменение интервала';
@@ -388,6 +426,7 @@
     function resetEdit() {
         $('#fEditId').value = '';
         $('#fBonus').checked = false;
+        if ($('#fUnpaid')) { $('#fUnpaid').checked = false; $('#fUnpaid').disabled = false; }
         $('#fComment').value = '';
         $('#vacFormTitle').textContent = 'Выбор интервала';
         $('#vacAddBtn').textContent = 'Добавить интервал';
@@ -402,9 +441,11 @@
             start_date: selStart || '',
             end_date: selEnd || '',
             bonus_requested: $('#fBonus').checked,
+            unpaid: !editId && $('#fUnpaid') ? $('#fUnpaid').checked : false,
             comment: $('#fComment').value.trim(),
         };
         if (!payload.start_date || !payload.end_date) { toast('Выберите даты интервала в календаре', 'error'); return; }
+        if (payload.unpaid && payload.bonus_requested) { toast('Не отмечайте «без сохранения зарплаты» и надбавку одновременно', 'error'); return; }
         syncBonusCheckbox();
         var p = editId
             ? api('update_interval', Object.assign({ interval_id: editId }, payload))
@@ -435,7 +476,7 @@
 
     function renderStats() {
         $('#stLimit').textContent = STATE.me.limit;
-        $('#stUsed').textContent = STATE.me.used;
+        $('#stUsed').textContent = STATE.me.used + (STATE.unpaid_used ? ' (+' + STATE.unpaid_used + ' за свой счёт)' : '');
         $('#stLeft').textContent = STATE.me.left;
         var st = STATE.request ? STATE.request.status : 'draft';
         var b = $('#stStatus');
@@ -497,6 +538,13 @@
             c.appendChild(el('div', 'vac-stat-label', s[1]));
             $('#mgrStats').appendChild(c);
         });
+
+        var mgrNote = $('#mgrNotice14');
+        if (!mgrNote) {
+            mgrNote = el('div', 'vac-fixed-note', NOTE14);
+            mgrNote.id = 'mgrNotice14';
+            $('#mgrTable').parentNode.insertBefore(mgrNote, $('#mgrTable'));
+        }
 
         // таблица
         var tb = $('#mgrTable tbody');
@@ -561,6 +609,19 @@
                 td.textContent = '✓';
             } else {
                 td.textContent = '— ожидает отправки —';
+            }
+            if (e.unpaid && e.unpaid.status === 'submitted') {
+                td.appendChild(document.createElement('br'));
+                var ok3 = el('button', 'vac-btn vac-btn-sm vac-btn-ok', 'Утвердить (без содержания)');
+                ok3.addEventListener('click', function () {
+                    api('approve', { employee_id: e.id, unpaid: true }).then(function (r) {
+                        if (r.ok) { toast('Отпуск без сохранения зарплаты согласован: на подтверждении в ОК', 'ok'); loadManager(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                var back3 = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Вернуть (без содержания)');
+                back3.addEventListener('click', function () { openReturnModal(e, true); });
+                td.appendChild(ok3); td.appendChild(document.createTextNode(' ')); td.appendChild(back3);
             }
             tr.appendChild(td);
             tb.appendChild(tr);
@@ -730,20 +791,22 @@
         }).catch(function () {});
     });
 
-    function openReturnModal(e) {
+    function openReturnModal(e, unpaid) {
         $('#retEmployee').value = e.id;
         $('#retName').textContent = e.full_name;
         $('#retComment').value = '';
         $('#vacReturnModal').classList.add('show');
+        $('#vacReturnModal').dataset.unpaid = unpaid ? '1' : '';
         $('#retComment').focus();
     }
     $('#retCancel').addEventListener('click', function () { $('#vacReturnModal').classList.remove('show'); });
     $('#retSubmit').addEventListener('click', function () {
         var comment = $('#retComment').value.trim();
         if (!comment) { toast('Комментарий обязателен', 'error'); return; }
-        api('return', { employee_id: $('#retEmployee').value, comment: comment }).then(function (r) {
+        var unpaidRet = $('#vacReturnModal').dataset.unpaid === '1';
+        api('return', { employee_id: $('#retEmployee').value, comment: comment, unpaid: unpaidRet }).then(function (r) {
             $('#vacReturnModal').classList.remove('show');
-            if (r.ok) { toast('График возвращён сотруднику', 'ok'); loadManager(); }
+            if (r.ok) { toast(unpaidRet ? 'Заявка без содержания возвращена сотруднику' : 'График возвращён сотруднику', 'ok'); loadManager(); }
             else if (r.message) toast(r.message, 'error');
         }).catch(function () {});
     });
@@ -767,7 +830,7 @@
                     td = document.createElement('td'); td.textContent = t.full_name; trr.appendChild(td);
                     td = document.createElement('td'); td.textContent = t.department || '—'; trr.appendChild(td);
                     td = document.createElement('td'); td.textContent = t.periods || '—'; trr.appendChild(td);
-                    td = document.createElement('td'); td.textContent = t.total_days; trr.appendChild(td);
+                    td = document.createElement('td'); td.textContent = t.total_days + (+t.unpaid_days ? ' (за свой счёт: ' + t.unpaid_days + ')' : ''); trr.appendChild(td);
                     td = document.createElement('td'); td.textContent = t.manager_approved_by || ''; trr.appendChild(td);
                     td = document.createElement('td');
                     var okb = el('button', 'vac-btn vac-btn-sm vac-btn-ok', 'Подтвердить');
@@ -803,7 +866,7 @@
                 td = document.createElement('td'); td.textContent = a.full_name; tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = a.department || '—'; tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = a.periods || '—'; tr.appendChild(td);
-                td = document.createElement('td'); td.textContent = a.total_days; tr.appendChild(td);
+                td = document.createElement('td'); td.textContent = a.total_days + (+a.unpaid_days ? ' (за свой счёт: ' + a.unpaid_days + ')' : ''); tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = a.reviewed_by || ''; tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = 'патч 2'; tr.appendChild(td);
                 tb.appendChild(tr);
@@ -865,6 +928,17 @@
                 var hist = el('span', 'vac-history', 'история');
                 hist.addEventListener('click', function () { showLimitHistory(e); });
                 td.appendChild(hist);
+                td.appendChild(document.createTextNode(' · '));
+                var rm = el('span', 'vac-history', 'убрать');
+                rm.title = 'Убрать сотрудника из списков (уволенный): пропадёт со всех вкладок и календарей';
+                rm.addEventListener('click', function () {
+                    if (!confirm('Убрать сотрудника «' + e.full_name + '» из списков? Вернуть сможет администратор в настройках.')) return;
+                    api('employee_deactivate', { employee_id: e.id }).then(function (r) {
+                        if (r.ok) { toast('Сотрудник убран из списков', 'ok'); loadHr(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                td.appendChild(rm);
                 tr.appendChild(td);
                 lb.appendChild(tr);
             });
@@ -885,7 +959,7 @@
     $('#hrExport').addEventListener('click', function () {
         if (!HR) return;
         // Одна строка — один период отпуска, в хронологическом порядке дат начала
-        var rows = [['№', 'Фамилия', 'Имя', 'Отчество', 'Отдел', 'Дата начала', 'Дата окончания', 'Дней', 'Надбавка', 'Приказ (да/нет)', 'Дата приказа']];
+        var rows = [['№', 'Фамилия', 'Имя', 'Отчество', 'Отдел', 'Дата начала', 'Дата окончания', 'Дней', 'Надбавка', 'Без содержания', 'Приказ (да/нет)', 'Дата приказа']];
         var fmtDate = function (iso) { return iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4) : ''; };
         var fioParts = function (full) {
             var p = String(full || '').trim().split(/\s+/);
@@ -896,7 +970,7 @@
         });
         seq.forEach(function (pr, i) {
             var fio = fioParts(pr.full_name);
-            rows.push([i + 1, fio[0], fio[1], fio[2], pr.department || '', fmtDate(pr.start_date), fmtDate(pr.end_date), pr.days, +pr.bonus ? 'да' : '', '', '']);
+            rows.push([i + 1, fio[0], fio[1], fio[2], pr.department || '', fmtDate(pr.start_date), fmtDate(pr.end_date), pr.days, +pr.bonus ? 'да' : '', +pr.unpaid ? 'да' : '', '', '']);
         });
         var csv = '\ufeff' + rows.map(function (r) {
             return r.map(function (v) { return '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(';');
@@ -913,6 +987,58 @@
     function loadAdmin() {
         api('admin_state').then(function (d) {
             ADMIN = d;
+            var yearsBar = $('#aYearsBar');
+            if (!yearsBar) {
+                yearsBar = document.createElement('div');
+                yearsBar.id = 'aYearsBar';
+                yearsBar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 14px;';
+                yearsBar.appendChild(el('span', 'vac-hint', 'Годы планирования:'));
+                var asel = document.createElement('select');
+                asel.id = 'aYearSel';
+                asel.title = 'Год для действий ниже. Актуальный год — то, что по умолчанию видят все сотрудники.';
+                asel.style.cssText = 'background:var(--bg-input);color:var(--text-light);border:1px solid var(--border-card);border-radius:8px;padding:4px 8px;';
+                yearsBar.appendChild(asel);
+                var btnNew = el('button', 'vac-btn vac-btn-sm', 'Создать год');
+                btnNew.addEventListener('click', function () {
+                    var y = parseInt(prompt('Год для планирования (например 2028):', ''), 10);
+                    if (!y || y < 2026 || y > 2100) { toast('Некорректный год', 'error'); return; }
+                    api('year_create', { year: y }).then(function (r) {
+                        if (r.ok) { toast('Год ' + y + ' создан: лимиты скопированы, дедлайны пустые, окно сбора закрыто', 'ok'); loadAdmin(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                var btnAct = el('button', 'vac-btn vac-btn-sm', 'Сделать актуальным');
+                btnAct.addEventListener('click', function () {
+                    var y = parseInt($('#aYearSel').value, 10);
+                    if (!confirm('Сделать ' + y + ' год актуальным? Сотрудники увидят его календарь по умолчанию. Прошлый год останется доступен через переключатель года.')) return;
+                    api('year_activate', { year: y }).then(function (r) {
+                        if (r.ok) { toast('Актуальный год: ' + y, 'ok'); loadAdmin(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                var btnReset = el('button', 'vac-btn vac-btn-sm vac-btn-danger', 'Сбросить распределение года');
+                btnReset.addEventListener('click', function () {
+                    var y = parseInt($('#aYearSel').value, 10);
+                    var c = prompt('Сброс удалит ВСЕ заявки и интервалы за ' + y + ' год (лимиты и настройки останутся).\nДля подтверждения введите год:', '');
+                    if (String(c).trim() !== String(y)) { toast('Год введён неверно — сброс отменён', 'error'); return; }
+                    api('year_reset', { year: y, confirm: String(y) }).then(function (r) {
+                        if (r.ok) { toast('Распределение за ' + y + ' год сброшено, окно сбора открыто', 'ok'); loadAdmin(); }
+                        else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                });
+                yearsBar.appendChild(btnNew); yearsBar.appendChild(btnAct); yearsBar.appendChild(btnReset);
+                var card = $('#aYear') ? $('#aYear').closest('.vac-card') : null;
+                if (card) card.insertBefore(yearsBar, card.firstChild);
+            }
+            var asel2 = $('#aYearSel');
+            asel2.innerHTML = '';
+            (d.years || []).forEach(function (yy) {
+                var o = document.createElement('option');
+                o.value = yy.year;
+                o.textContent = yy.year + (+yy.is_current === 1 ? ' — актуальный' : '');
+                if (+yy.year === +d.settings.year) o.selected = true;
+                asel2.appendChild(o);
+            });
             $('#aYear').value = d.settings.year;
             $('#aLimit').value = d.settings.default_limit;
             $('#aCollect').value = d.settings.collect_deadline || '';
@@ -948,6 +1074,22 @@
                 var hrBox = el('input'); hrBox.type = 'checkbox'; hrBox.checked = +e.is_hr === 1;
                 hrBox.addEventListener('change', function () { saveEmployeeFlags(e.id, m.checked, hrBox.checked); });
                 td.appendChild(hrBox); tr.appendChild(td);
+                td = document.createElement('td');
+                if (+e.active === 0) {
+                    td.appendChild(el('span', 'vac-int-unpaid', 'убран'));
+                    td.appendChild(document.createTextNode(' '));
+                    var rb = el('button', 'vac-btn vac-btn-sm', 'Вернуть');
+                    rb.addEventListener('click', function () {
+                        api('employee_restore', { employee_id: e.id }).then(function (r) {
+                            if (r.ok) { toast('Сотрудник вернулся в списки', 'ok'); loadAdmin(); }
+                            else if (r.message) toast(r.message, 'error');
+                        }).catch(function () {});
+                    });
+                    td.appendChild(rb);
+                } else {
+                    td.textContent = '—';
+                }
+                tr.appendChild(td);
                 tb.appendChild(tr);
             });
 
@@ -957,7 +1099,7 @@
                 var tr = document.createElement('tr');
                 var td;
                 td = document.createElement('td');
-                td.textContent = t.doc_type === 'transfer' ? 'О переносе' : 'О начале отпуска';
+                td.textContent = t.doc_type === 'transfer' ? 'О переносе' : (t.doc_type === 'unpaid' ? 'Без сохранения зарплаты' : 'О начале отпуска');
                 tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = t.filename; tr.appendChild(td);
                 td = document.createElement('td'); td.textContent = (t.created_at || '').slice(0, 16).replace('T', ' '); tr.appendChild(td);
@@ -1084,9 +1226,10 @@
 
     function exportLimitsCsv() {
         if (!HR || !HR.employees) return;
-        var rows = [['Логин', 'ФИО', 'Отдел', 'Должность', 'Индивидуальный лимит', 'Базовый лимит']];
+        var rows = [['Год', 'Логин', 'ФИО', 'Отдел', 'Должность', 'Индивидуальный лимит', 'Базовый лимит']];
         HR.employees.forEach(function (e) {
             rows.push([
+                HR.year,
                 e.login || '',
                 e.full_name || '',
                 e.department || '',
@@ -1176,6 +1319,21 @@
                     (h.indexOf('личн') >= 0 && h.indexOf('лимит') >= 0);
             });
             if (iLimit < 0) iLimit = head.findIndex(function (h) { return h.indexOf('лимит') >= 0; });
+            var iYear = head.findIndex(function (h) { return h.indexOf('год') >= 0 && h.indexOf('логин') < 0; });
+            if (iYear >= 0) {
+                var yearsInFile = [];
+                for (var yi = 1; yi < rows.length; yi++) {
+                    var yv = String((rows[yi] || [])[iYear] || '').trim();
+                    if (yv) yearsInFile.push(yv);
+                }
+                var uniq = Array.from(new Set(yearsInFile));
+                if (uniq.length && uniq.some(function (yv) { return yv !== String(HR.year); })) {
+                    openModalText('Импорт лимитов — файл не применён',
+                        'В файле указан год: ' + uniq.join(', ') + ', а в интерфейсе выбран ' + HR.year +
+                        '. Переключите год селектором или используйте файл нужного года.');
+                    return;
+                }
+            }
             if (iLogin < 0 || iLimit < 0) {
                 openModalText('Импорт лимитов',
                     'Не найдены колонки «Логин» и «Индивидуальный лимит».\n' +
@@ -1247,18 +1405,42 @@
     $('#infoClose').addEventListener('click', function () { $('#vacInfoModal').classList.remove('show'); });
 
     /* ---------- привязки кнопок ---------- */
+    if ($('#fUnpaid')) {
+        $('#fUnpaid').addEventListener('change', function () {
+            if (this.checked) { $('#fBonus').checked = false; $('#fBonus').disabled = true; }
+            else { $('#fBonus').disabled = false; }
+        });
+    }
     $('#vacAddBtn').addEventListener('click', addOrSaveInterval);
     $('#vacCancelEdit').addEventListener('click', resetEdit);
     $('#vacSubmitBtn').addEventListener('click', function () { submitRequest(false); });
 
     /* ---------- состояние и запуск ---------- */
-    function loadState() {
-        return api('state').then(function (d) {
+    function loadState(year) {
+        return api('state', { year: year || undefined }).then(function (d) {
             STATE = d;
             CSRF = d.csrf;
             YEAR = d.settings.year;
             // заголовок страницы
             $('#vacYearTitle').textContent = 'График отпусков на ' + YEAR + ' год';
+            var ysel = $('#vacYearSelect');
+            if (!ysel) {
+                ysel = document.createElement('select');
+                ysel.id = 'vacYearSelect';
+                ysel.title = 'Переключение года: обычные дни добавляются только в актуальном году, «без сохранения зарплаты» — в любой год';
+                ysel.style.cssText = 'margin-left:12px;background:var(--bg-input);color:var(--text-light);border:1px solid var(--border-card);border-radius:8px;padding:4px 8px;';
+                ysel.addEventListener('change', function () { switchYear(ysel.value); });
+                var yt = $('#vacYearTitle');
+                yt.parentNode.insertBefore(ysel, yt.nextSibling);
+            }
+            ysel.innerHTML = '';
+            (d.years || []).forEach(function (yy) {
+                var o = document.createElement('option');
+                o.value = yy.year;
+                o.textContent = yy.year + (+yy.is_current === 1 ? ' — актуальный' : '');
+                if (+yy.year === YEAR) o.selected = true;
+                ysel.appendChild(o);
+            });
             var tabs = $('#vacTabs');
             tabs.innerHTML = '';
             var my = el('button', 'vac-tab', '👤 Мой график');
@@ -1284,6 +1466,32 @@
             });
         });
     }
+
+    /* ---------- динамическая разметка (не трогаем index.php) ---------- */
+    (function () {
+        var fb = $('#fBonus');
+        if (fb) {
+            var wrap = document.createElement('div');
+            wrap.className = 'vac-check';
+            wrap.style.marginTop = '6px';
+            wrap.innerHTML = '<input type="checkbox" id="fUnpaid"><label for="fUnpaid">Отпуск без сохранения зарплаты</label>' +
+                '<span>дни не вычитаются из лимита; согласуют руководитель и отдел кадров</span>';
+            fb.parentNode.insertBefore(wrap, fb.nextSibling);
+        }
+        var et = $('#aEmployees thead tr');
+        if (et) {
+            var th = document.createElement('th');
+            th.textContent = 'Активен';
+            et.appendChild(th);
+        }
+        var tt = $('#aTplType');
+        if (tt) {
+            var op = document.createElement('option');
+            op.value = 'unpaid';
+            op.textContent = 'Заявление на отпуск без сохранения зарплаты';
+            tt.appendChild(op);
+        }
+    })();
 
     loadState().then(function () {
         renderMy();

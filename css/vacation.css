@@ -325,3 +325,24 @@ a.vac-btn { text-decoration: none; display: inline-block; }
     display: block;
     margin-top: 2px;
 }
+
+/* ---------- v36: закреплённые заметки и «без сохранения зарплаты» ---------- */
+.vac-fixed-note {
+    border-left: 3px solid var(--accent);
+    background: var(--bg-input);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin: 10px 0;
+    color: var(--text-light);
+    font-size: .92rem;
+}
+.vac-interval .vac-int-unpaid {
+    background: rgba(145, 175, 247, .15);
+    color: var(--accent-light);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: .78rem;
+    font-weight: 600;
+}
+.vac-day.vac-unpaid { outline: 2px dashed var(--accent-light); outline-offset: -2px; }

@@ -110,7 +110,8 @@ final class VacationRepository
             'SELECT DISTINCT gm.employee_id
              FROM vacation_group_members gm
              JOIN vacation_groups g ON g.id = gm.group_id
-             WHERE g.created_by = ?'
+             JOIN vacation_employees e ON e.id = gm.employee_id
+             WHERE g.created_by = ? AND e.active = 1'
         );
         $stmt->execute([$managerLogin]);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
@@ -220,25 +221,25 @@ final class VacationRepository
 
     /* ---------- Заявки и интервалы ---------- */
 
-    public function findRequest(int $employeeId, int $year): ?array
+    public function findRequest(int $employeeId, int $year, bool $unpaid = false): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM vacation_requests WHERE employee_id = ? AND year = ?'
+            'SELECT * FROM vacation_requests WHERE employee_id = ? AND year = ? AND is_unpaid = ?'
         );
-        $stmt->execute([$employeeId, $year]);
+        $stmt->execute([$employeeId, $year, (int)$unpaid]);
         $row = $stmt->fetch();
         return $row ?: null;
     }
 
-    private function ensureRequest(int $employeeId, int $year): int
+    private function ensureRequest(int $employeeId, int $year, bool $unpaid = false): int
     {
-        $req = $this->findRequest($employeeId, $year);
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if ($req) {
             return (int)$req['id'];
         }
         $this->db->prepare(
-            'INSERT INTO vacation_requests (employee_id, year, status) VALUES (?, ?, \'draft\')'
-        )->execute([$employeeId, $year]);
+            'INSERT INTO vacation_requests (employee_id, year, is_unpaid, status) VALUES (?, ?, ?, \'draft\')'
+        )->execute([$employeeId, $year, (int)$unpaid]);
         return (int)$this->db->lastInsertId();
     }
 
@@ -258,7 +259,7 @@ final class VacationRepository
     {
         $stmt = $this->db->prepare(
             'SELECT COALESCE(SUM(days), 0) FROM vacation_intervals
-             WHERE request_id = ? AND status = \'active\''
+             WHERE request_id = ? AND status = \'active\' AND unpaid = 0'
         );
         $stmt->execute([$requestId]);
         return (int)$stmt->fetchColumn();
@@ -285,60 +286,94 @@ final class VacationRepository
 
     public function addInterval(int $employeeId, int $year, array $data): array
     {
-        $req = $this->findRequest($employeeId, $year);
+        $unpaid = !empty($data['unpaid']);
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         $status = $req['status'] ?? 'draft';
         $resubmit = false;
         $transfer = false;
-        if (!in_array($status, ['draft', 'returned'], true)) {
-            // Открытое окно сбора (до дедлайна): добавление разрешено, заявка на повторное согласование.
-            // Закрытое окно: период сохраняется как запрос на перенос — согласуют руководитель, затем ОК.
-            $settings = $this->latestYearSettings();
-            $open = (int)($settings['collect_open'] ?? 0) === 1;
-            $deadline = (string)($settings['collect_deadline'] ?? '');
-            if (!$open || $deadline === '' || date('Y-m-d') > $deadline) {
-                $transfer = true;
-            } else {
-                $resubmit = true;
+        if ($unpaid) {
+            // «Без содержания»: доступен в любое время, окно сбора не проверяется, лимит не списывается.
+            if (in_array($status, ['transfer_pending', 'hr_review'], true)) {
+                return ['ok' => false, 'message' => 'Дождитесь согласования текущей заявки на отпуск без сохранения зарплаты.'];
+            }
+        } else {
+            if ($year !== $this->actualYear()) {
+                return ['ok' => false, 'message' => 'Планирование обычных дней отпуска доступно только в актуальном году (' . $this->actualYear() . ').'];
+            }
+            if (!in_array($status, ['draft', 'returned'], true)) {
+                $settings = $this->yearSettings($year) ?: $this->latestYearSettings();
+                $open = (int)($settings['collect_open'] ?? 0) === 1;
+                $deadline = (string)($settings['collect_deadline'] ?? '');
+                if (!$open || $deadline === '' || date('Y-m-d') > $deadline) {
+                    $transfer = true;
+                } else {
+                    $resubmit = true;
+                }
             }
         }
 
-        $requestId = $this->ensureRequest($employeeId, $year);
+        $requestId = $this->ensureRequest($employeeId, $year, $unpaid);
         [$start, $end] = $this->validatedRange($data['start_date'] ?? '', $data['end_date'] ?? '');
         if ($start === null) {
             return ['ok' => false, 'message' => 'Некорректные даты интервала.'];
         }
 
-        $yearOf = $this->latestYearSettings()['year'];
-        if (substr($start, 0, 4) !== (string)$yearOf) {
-            return ['ok' => false, 'message' => "Интервал должен быть в пределах года {$yearOf}."];
+        if (substr($start, 0, 4) !== (string)$year) {
+            return ['ok' => false, 'message' => "Интервал должен быть в пределах года {$year}."];
         }
 
-        $days = $this->countDays($start, $end, $yearOf);
+        $days = $this->countDays($start, $end, $year);
         if ($days === 0) {
             return ['ok' => false, 'message' => 'В интервале нет ни одного непраздничного дня.'];
         }
 
-        $limit = $this->effectiveLimit($employeeId, $yearOf);
-        $used = $this->activeIntervalDays($requestId);
-        if ($used + $days > $limit) {
-            return ['ok' => false, 'message' => "Превышен лимит: выбрано {$used} дн., добавляется {$days} дн., лимит {$limit} дн."];
-        }
+        if ($unpaid) {
+            if (!empty($data['bonus_requested'])) {
+                return ['ok' => false, 'message' => 'Отпуск без сохранения зарплаты не может совмещаться с надбавкой.'];
+            }
+        } else {
+            $limit = $this->effectiveLimit($employeeId, $year);
+            $used = $this->activeIntervalDays($requestId);
+            if ($used + $days > $limit) {
+                return ['ok' => false, 'message' => "Превышен лимит: выбрано {$used} дн., добавляется {$days} дн., лимит {$limit} дн."];
+            }
 
-        if (!empty($data['bonus_requested']) && $this->bonusIntervalExists($requestId)) {
-            return ['ok' => false, 'message' => 'Надбавку можно запросить только за один период — снимите галочку надбавки с другого интервала.'];
+            if (!empty($data['bonus_requested']) && $this->bonusIntervalExists($requestId)) {
+                return ['ok' => false, 'message' => 'Надбавку можно запросить только за один период — снимите галочку надбавки с другого интервала.'];
+            }
         }
 
         $this->db->prepare(
             'INSERT INTO vacation_intervals
-                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer, unpaid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $requestId, $start, $end, $days,
             (int)!empty($data['bonus_requested']),
             mb_substr(trim((string)($data['comment'] ?? '')), 0, 500),
             (int)$transfer,
+            (int)$unpaid,
         ]);
         $this->touchRequest($requestId);
+
+        if ($unpaid && in_array($status, ['draft', 'returned'], true)) {
+            // заявка «без содержания» сразу отправляется на согласование руководителю
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP, manager_comment = NULL, reviewed_by = NULL, reviewed_at = NULL
+                 WHERE id = ?"
+            )->execute([$requestId]);
+            $this->logNotification($employeeId, 'unpaid_submitted', 'email', 'Заявка на отпуск без сохранения зарплаты отправлена на согласование', null);
+            return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days, 'unpaid' => true];
+        }
+
+        if ($unpaid && $status === 'approved') {
+            // добавление ещё одного периода без содержания в утверждённую заявку — на повторное согласование
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )->execute([$requestId]);
+        }
 
         if ($resubmit) {
             $this->db->prepare(
@@ -368,42 +403,49 @@ final class VacationRepository
         return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days];
     }
 
-    /** Обновление интервала. Для draft/returned — правка; для submitted/approved — замена периода с повторным согласованием. */
+    /** Обновление интервала. Для draft/returned — правка; для submitted/approved — замена периода с повторным согласованием.
+     * Тип интервала (обычный/без содержания) при замене сохраняется; поменять его можно, удалив интервал и добавив заново. */
     public function updateInterval(int $employeeId, int $year, int $intervalId, array $data): array
     {
-        $req = $this->findRequest($employeeId, $year);
-        if (!$req) {
-            return ['ok' => false, 'message' => 'Заявка не найдена.'];
-        }
         $stmt = $this->db->prepare(
-            'SELECT * FROM vacation_intervals WHERE id = ? AND request_id = ? AND status = \'active\''
+            'SELECT vi.* FROM vacation_intervals vi JOIN vacation_requests vr ON vr.id = vi.request_id
+             WHERE vi.id = ? AND vi.status = \'active\' AND vr.employee_id = ? AND vr.year = ?'
         );
-        $stmt->execute([$intervalId, (int)$req['id']]);
+        $stmt->execute([$intervalId, $employeeId, $year]);
         $old = $stmt->fetch();
         if (!$old) {
             return ['ok' => false, 'message' => 'Интервал не найден.'];
+        }
+        $unpaid = (int)($old['unpaid'] ?? 0) === 1;
+        $req = $this->findRequest($employeeId, $year, $unpaid);
+        if (!$req) {
+            return ['ok' => false, 'message' => 'Заявка не найдена.'];
+        }
+        if (!$unpaid && $year !== $this->actualYear()) {
+            return ['ok' => false, 'message' => 'Обычные периоды редактируются только в актуальном году (' . $this->actualYear() . ').'];
         }
 
         [$start, $end] = $this->validatedRange($data['start_date'] ?? '', $data['end_date'] ?? '');
         if ($start === null) {
             return ['ok' => false, 'message' => 'Некорректные даты интервала.'];
         }
-        $yearOf = $this->latestYearSettings()['year'];
-        if (substr($start, 0, 4) !== (string)$yearOf) {
-            return ['ok' => false, 'message' => "Интервал должен быть в пределах года {$yearOf}."];
+        if (substr($start, 0, 4) !== (string)$year) {
+            return ['ok' => false, 'message' => "Интервал должен быть в пределах года {$year}."];
         }
-        $days = $this->countDays($start, $end, $yearOf);
+        $days = $this->countDays($start, $end, $year);
         if ($days === 0) {
             return ['ok' => false, 'message' => 'В интервале нет ни одного непраздничного дня.'];
         }
 
-        $limit = $this->effectiveLimit($employeeId, $yearOf);
-        $used = $this->activeIntervalDays((int)$req['id']) - (int)$old['days'];
-        if ($used + $days > $limit) {
-            return ['ok' => false, 'message' => "Превышен лимит: выбрано {$used} дн. (без изменяемого), добавляется {$days} дн., лимит {$limit} дн."];
+        if (!$unpaid) {
+            $limit = $this->effectiveLimit($employeeId, $year);
+            $used = $this->activeIntervalDays((int)$req['id']) - (int)$old['days'];
+            if ($used + $days > $limit) {
+                return ['ok' => false, 'message' => "Превышен лимит: выбрано {$used} дн. (без изменяемого), добавляется {$days} дн., лимит {$limit} дн."];
+            }
         }
 
-        $bonus = (int)!empty($data['bonus_requested']);
+        $bonus = (int)!empty($data['bonus_requested']) && !$unpaid;
         if ($bonus && $this->bonusIntervalExists((int)$req['id'], (int)$old['id'])) {
             return ['ok' => false, 'message' => 'Надбавку можно запросить только за один период — снимите галочку надбавки с другого интервала.'];
         }
@@ -424,66 +466,77 @@ final class VacationRepository
         )->execute([$intervalId]);
         $this->db->prepare(
             'INSERT INTO vacation_intervals
-                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
-        )->execute([(int)$req['id'], $start, $end, $days, $bonus, $comment, (int)!$windowOpen]);
+                (request_id, start_date, end_date, days, bonus_requested, employee_comment, is_transfer, unpaid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([(int)$req['id'], $start, $end, $days, $bonus, $comment, (int)!$unpaid, (int)$unpaid]);
 
-        // В открытое окно — на повторное согласование руководителю; в закрытое — как перенос (далее ОК).
-        $settings = $this->latestYearSettings();
+        // Замена «без содержания» всегда проходит согласование руководителя и ОК.
+        // Обычная замена: открытое окно — повторное согласование руководителю; закрытое — как перенос.
+        $settings = $this->yearSettings($year) ?: $this->latestYearSettings();
         $open = (int)($settings['collect_open'] ?? 0) === 1;
         $deadline = (string)($settings['collect_deadline'] ?? '');
         $windowOpen = $open && $deadline !== '' && date('Y-m-d') <= $deadline;
-        if ($windowOpen) {
+        if (!$unpaid && $windowOpen) {
             $this->db->prepare(
                 "UPDATE vacation_requests SET status = 'submitted', reviewed_by = NULL, reviewed_at = NULL,
                     submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?"
             )->execute([(int)$req['id']]);
-        } else {
-            $this->db->prepare(
-                "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
-                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-            )->execute([(int)$req['id']]);
+            $this->logNotification($employeeId, 'interval_replaced', 'email', 'Изменение периода отпуска', null);
+            return ['ok' => true, 'days' => $days, 'resubmitted' => true];
         }
 
-        $this->logNotification($employeeId, $windowOpen ? 'interval_replaced' : 'transfer_requested', 'email',
-            $windowOpen ? 'Изменение периода отпуска' : 'Запрос на перенос отпуска', null);
-        return ['ok' => true, 'days' => $days, 'resubmitted' => true, 'transfer' => !$windowOpen];
+        $this->db->prepare(
+            "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
+                updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+        )->execute([(int)$req['id']]);
+        $this->logNotification($employeeId, $unpaid ? 'unpaid_replaced' : 'transfer_requested', 'email',
+            $unpaid ? 'Изменение периода отпуска без сохранения зарплаты' : 'Запрос на перенос отпуска', null);
+        return ['ok' => true, 'days' => $days, 'resubmitted' => true, 'transfer' => !$unpaid];
     }
 
     /** Отзыв конкретного интервала (submitted/approved): интервал отменяется, заявка снова на согласовании. */
     public function cancelInterval(int $employeeId, int $year, int $intervalId): array
     {
-        $req = $this->findRequest($employeeId, $year);
+        $stmt = $this->db->prepare(
+            'SELECT vi.* FROM vacation_intervals vi JOIN vacation_requests vr ON vr.id = vi.request_id
+             WHERE vi.id = ? AND vi.status = \'active\' AND vr.employee_id = ? AND vr.year = ?'
+        );
+        $stmt->execute([$intervalId, $employeeId, $year]);
+        $iv = $stmt->fetch();
+        if (!$iv) {
+            return ['ok' => false, 'message' => 'Интервал не найден.'];
+        }
+        $unpaid = (int)($iv['unpaid'] ?? 0) === 1;
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if (!$req) {
             return ['ok' => false, 'message' => 'Заявка не найдена.'];
-        }
-        $stmt = $this->db->prepare(
-            'SELECT id FROM vacation_intervals WHERE id = ? AND request_id = ? AND status = \'active\''
-        );
-        $stmt->execute([$intervalId, (int)$req['id']]);
-        if (!$stmt->fetch()) {
-            return ['ok' => false, 'message' => 'Интервал не найден.'];
         }
         $this->db->prepare('UPDATE vacation_intervals SET status = \'cancelled\' WHERE id = ?')->execute([$intervalId]);
         $this->db->prepare(
             'UPDATE vacation_requests SET status = \'submitted\', reviewed_by = NULL, reviewed_at = NULL,
                 submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
         )->execute([(int)$req['id']]);
-        $this->logNotification($employeeId, 'interval_cancelled', 'email', 'Отзыв периода отпуска', null);
+        $this->logNotification($employeeId, 'interval_cancelled', 'email',
+            $unpaid ? 'Отзыв периода отпуска без сохранения зарплаты' : 'Отзыв периода отпуска', null);
         return ['ok' => true];
     }
 
     public function deleteInterval(int $employeeId, int $year, int $intervalId): array
     {
-        $req = $this->findRequest($employeeId, $year);
+        $stmt = $this->db->prepare(
+            'SELECT vi.* FROM vacation_intervals vi JOIN vacation_requests vr ON vr.id = vi.request_id
+             WHERE vi.id = ? AND vr.employee_id = ? AND vr.year = ?'
+        );
+        $stmt->execute([$intervalId, $employeeId, $year]);
+        $iv = $stmt->fetch();
+        if (!$iv) {
+            return ['ok' => false, 'message' => 'Интервал не найден.'];
+        }
+        $unpaid = (int)($iv['unpaid'] ?? 0) === 1;
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if (!$req || !in_array($req['status'], ['draft', 'returned'], true)) {
             return ['ok' => false, 'message' => 'Удалять интервалы можно только в черновике или после возврата.'];
-        }
-        $stmt = $this->db->prepare('SELECT id FROM vacation_intervals WHERE id = ? AND request_id = ?');
-        $stmt->execute([$intervalId, (int)$req['id']]);
-        if (!$stmt->fetch()) {
-            return ['ok' => false, 'message' => 'Интервал не найден.'];
         }
         $this->db->prepare('DELETE FROM vacation_intervals WHERE id = ?')->execute([$intervalId]);
         $this->touchRequest((int)$req['id']);
@@ -491,9 +544,9 @@ final class VacationRepository
     }
 
     /** Отправка на согласование. Проверки: наличие интервалов, часть >= 14 дней (с подтверждением), окно. */
-    public function submitRequest(int $employeeId, int $year, bool $force = false): array
+    public function submitRequest(int $employeeId, int $year, bool $force = false, bool $unpaid = false): array
     {
-        $req = $this->findRequest($employeeId, $year);
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if (!$req) {
             return ['ok' => false, 'message' => 'График не заполнен.'];
         }
@@ -510,7 +563,7 @@ final class VacationRepository
         foreach ($intervals as $iv) {
             $maxPart = max($maxPart, (int)$iv['days']);
         }
-        if ($maxPart < 14) {
+        if (!$unpaid && $maxPart < 14) {
             return ['ok' => false,
                 'message' => 'Отправить нельзя: ни одна из частей отпуска не достигает 14 календарных дней (ст. 122 ТК РФ — одна часть должна быть не менее 14 календарных дней). Разбейте отпуск так, чтобы одна из частей была не меньше 14 дней.'];
         }
@@ -534,9 +587,9 @@ final class VacationRepository
         return ($dep !== false && $dep !== null && $dep !== '') ? $dep : null;
     }
 
-    public function approve(int $employeeId, int $year, string $managerLogin): array
+    public function approve(int $employeeId, int $year, string $managerLogin, bool $unpaid = false): array
     {
-        $req = $this->findRequest($employeeId, $year);
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if (!$req || !in_array($req['status'], ['submitted', 'transfer_pending'], true)) {
             return ['ok' => false, 'message' => 'Заявка не найдена или уже обработана.'];
         }
@@ -549,6 +602,15 @@ final class VacationRepository
             $this->logNotification($employeeId, 'transfer_approved_by_manager', 'email', 'Перенос согласован руководителем', null);
             return ['ok' => true, 'transfer' => true];
         }
+        if ((int)($req['is_unpaid'] ?? 0) === 1) {
+            // Отпуск без сохранения зарплаты: после руководителя — на подтверждение в отдел кадров.
+            $this->db->prepare(
+                "UPDATE vacation_requests SET status = 'hr_review', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )->execute([$managerLogin, (int)$req['id']]);
+            $this->logNotification($employeeId, 'unpaid_approved_by_manager', 'email', 'Отпуск без сохранения зарплаты согласован руководителем', null);
+            return ['ok' => true, 'unpaid' => true];
+        }
         $this->db->prepare(
             'UPDATE vacation_requests SET status = \'approved\', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP WHERE id = ?'
@@ -557,13 +619,13 @@ final class VacationRepository
         return ['ok' => true];
     }
 
-    public function returnRequest(int $employeeId, int $year, string $managerLogin, string $comment): array
+    public function returnRequest(int $employeeId, int $year, string $managerLogin, string $comment, bool $unpaid = false): array
     {
         $comment = trim($comment);
         if ($comment === '') {
             return ['ok' => false, 'message' => 'Комментарий обязателен.'];
         }
-        $req = $this->findRequest($employeeId, $year);
+        $req = $this->findRequest($employeeId, $year, $unpaid);
         if (!$req || !in_array($req['status'], ['submitted', 'transfer_pending'], true)) {
             return ['ok' => false, 'message' => 'Заявка не найдена или уже обработана.'];
         }
@@ -649,11 +711,11 @@ final class VacationRepository
         }
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $this->db->prepare(
-            "SELECT vr.employee_id, e.full_name, vi.start_date, vi.end_date, vi.days, vi.status, vi.bonus_requested, vr.status AS request_status
+            "SELECT vr.employee_id, e.full_name, vi.start_date, vi.end_date, vi.days, vi.status, vi.bonus_requested, vi.unpaid, vr.status AS request_status
              FROM vacation_intervals vi
              JOIN vacation_requests vr ON vr.id = vi.request_id
              JOIN vacation_employees e ON e.id = vr.employee_id
-             WHERE vi.status = 'active' AND vr.year = ? AND vr.employee_id IN ($placeholders)"
+             WHERE vi.status = 'active' AND vr.year = ? AND e.active = 1 AND vr.employee_id IN ($placeholders)"
         );
         $stmt->execute(array_merge([$year], $ids));
         return $stmt->fetchAll();
@@ -665,11 +727,11 @@ final class VacationRepository
     {
         $stmt = $this->db->prepare(
             "SELECT e.full_name, e.department,
-                    vi.start_date, vi.end_date, vi.days, vi.bonus_requested
+                    vi.start_date, vi.end_date, vi.days, vi.bonus_requested, vi.unpaid
              FROM vacation_requests vr
              JOIN vacation_employees e ON e.id = vr.employee_id
              JOIN vacation_intervals vi ON vi.request_id = vr.id
-             WHERE vr.year = ? AND vr.status = 'approved' AND vi.status = 'active'
+             WHERE vr.year = ? AND vr.status = 'approved' AND vi.status = 'active' AND e.active = 1
              ORDER BY vi.start_date, e.full_name"
         );
         $stmt->execute([$year]);
@@ -681,14 +743,15 @@ final class VacationRepository
         $stmt = $this->db->prepare(
             "SELECT vr.id AS request_id, e.full_name, e.department,
                     GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
-                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
+                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, CASE WHEN vi.unpaid = 1 THEN 'без содержания: ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
                         END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
                     COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days,
+                    COALESCE(SUM(CASE WHEN vi.status = 'active' AND vi.unpaid = 1 THEN vi.days END), 0) AS unpaid_days,
                     vr.reviewed_by AS manager_approved_by
              FROM vacation_requests vr
              JOIN vacation_employees e ON e.id = vr.employee_id
              LEFT JOIN vacation_intervals vi ON vi.request_id = vr.id
-             WHERE vr.year = ? AND vr.status = 'hr_review'
+             WHERE vr.year = ? AND vr.status = 'hr_review' AND e.active = 1
              GROUP BY vr.id
              ORDER BY e.full_name"
         );
@@ -744,13 +807,14 @@ final class VacationRepository
         $stmt = $this->db->prepare(
             "SELECT vr.id AS request_id, vr.reviewed_by, e.full_name, e.department,
                     GROUP_CONCAT(DISTINCT CASE WHEN vi.status = 'active' THEN
-                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
+                        CONCAT(CASE WHEN vi.bonus_requested = 1 THEN '★ ' ELSE '' END, CASE WHEN vi.unpaid = 1 THEN 'без содержания: ' ELSE '' END, DATE_FORMAT(vi.start_date, '%d.%m.%Y'), ' – ', DATE_FORMAT(vi.end_date, '%d.%m.%Y'))
                         END ORDER BY vi.start_date SEPARATOR ', ') AS periods,
-                    COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days
+                    COALESCE(SUM(CASE WHEN vi.status = 'active' THEN vi.days END), 0) AS total_days,
+                    COALESCE(SUM(CASE WHEN vi.status = 'active' AND vi.unpaid = 1 THEN vi.days END), 0) AS unpaid_days
              FROM vacation_requests vr
              JOIN vacation_employees e ON e.id = vr.employee_id
              LEFT JOIN vacation_intervals vi ON vi.request_id = vr.id
-             WHERE vr.year = ? AND vr.status = 'approved'
+             WHERE vr.year = ? AND vr.status = 'approved' AND e.active = 1
              GROUP BY vr.id
              ORDER BY e.full_name"
         );
@@ -758,20 +822,28 @@ final class VacationRepository
         return $stmt->fetchAll();
     }
 
-    public function setLimit(int $employeeId, int $limit, string $byLogin, string $reason): array
+    /** Индивидуальный лимит сотрудника на конкретный год. NULL в таблице = базовый лимит года. */
+    public function setLimit(int $employeeId, int $year, int $limit, string $byLogin, string $reason): array
     {
         $emp = $this->employeeById($employeeId);
         if (!$emp) {
             return ['ok' => false, 'message' => 'Сотрудник не найден.'];
         }
-        $old = $emp['personal_limit'];
+        $stmt = $this->db->prepare(
+            'SELECT personal_limit FROM vacation_personal_limits WHERE employee_id = ? AND year = ?'
+        );
+        $stmt->execute([$employeeId, $year]);
+        $oldRow = $stmt->fetchColumn();
+        $old = ($oldRow === false || $oldRow === null) ? null : (int)$oldRow;
         $this->db->prepare(
-            'UPDATE vacation_employees SET personal_limit = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
-        )->execute([$limit, $employeeId]);
+            'INSERT INTO vacation_personal_limits (employee_id, year, personal_limit)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE personal_limit = VALUES(personal_limit), updated_at = CURRENT_TIMESTAMP'
+        )->execute([$employeeId, $year, $limit]);
         $this->db->prepare(
-            'INSERT INTO vacation_limit_history (employee_id, old_limit, new_limit, changed_by, reason)
-             VALUES (?, ?, ?, ?, ?)'
-        )->execute([$employeeId, $old, $limit, $byLogin, mb_substr($reason, 0, 500)]);
+            'INSERT INTO vacation_limit_history (employee_id, year, old_limit, new_limit, changed_by, reason)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        )->execute([$employeeId, $year, $old, $limit, $byLogin, mb_substr($reason, 0, 500)]);
         return ['ok' => true];
     }
 
@@ -780,14 +852,15 @@ final class VacationRepository
      * Элемент: ['employee_id' => int, 'limit' => int|null]. NULL — сброс на базовый лимит года.
      * Неизменённые значения пропускаются; каждое изменение фиксируется в vacation_limit_history.
      */
-    public function importLimits(array $items, string $byLogin, string $reason): array
+    public function importLimits(array $items, int $year, string $byLogin, string $reason): array
     {
         $applied = 0;
         $skipped = 0;
         $errors = [];
         $this->db->beginTransaction();
         try {
-            $default = (int)$this->latestYearSettings()['default_limit'];
+            $default = (int)($this->yearSettings($year) ?: $this->latestYearSettings())['default_limit'];
+            $limits = $this->personalLimitsForYear($year);
             foreach ($items as $it) {
                 if (!is_array($it) || !isset($it['employee_id']) || !array_key_exists('limit', $it)) {
                     $errors[] = 'некорректный элемент списка';
@@ -800,18 +873,21 @@ final class VacationRepository
                     continue;
                 }
                 $limit = $it['limit'];
+                $current = array_key_exists($id, $limits) ? $limits[$id] : null;
                 if ($limit === null) {
-                    if ($emp['personal_limit'] === null) {
+                    if ($current === null) {
                         $skipped++;
                         continue;
                     }
                     $this->db->prepare(
-                        'UPDATE vacation_employees SET personal_limit = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
-                    )->execute([$id]);
+                        'INSERT INTO vacation_personal_limits (employee_id, year, personal_limit)
+                         VALUES (?, ?, NULL)
+                         ON DUPLICATE KEY UPDATE personal_limit = NULL, updated_at = CURRENT_TIMESTAMP'
+                    )->execute([$id, $year]);
                     $this->db->prepare(
-                        'INSERT INTO vacation_limit_history (employee_id, old_limit, new_limit, changed_by, reason)
-                         VALUES (?, ?, ?, ?, ?)'
-                    )->execute([$id, $emp['personal_limit'], $default, $byLogin, mb_substr($reason, 0, 500)]);
+                        'INSERT INTO vacation_limit_history (employee_id, year, old_limit, new_limit, changed_by, reason)
+                         VALUES (?, ?, ?, ?, ?, ?)'
+                    )->execute([$id, $year, $current, $default, $byLogin, mb_substr($reason, 0, 500)]);
                     $applied++;
                 } else {
                     if (!is_numeric($limit)) {
@@ -823,17 +899,19 @@ final class VacationRepository
                         $errors[] = 'лимит вне диапазона 1-365 у сотрудника #' . $id;
                         continue;
                     }
-                    if ($emp['personal_limit'] !== null && (int)$emp['personal_limit'] === $limit) {
+                    if ($current !== null && (int)$current === $limit) {
                         $skipped++;
                         continue;
                     }
                     $this->db->prepare(
-                        'UPDATE vacation_employees SET personal_limit = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
-                    )->execute([$limit, $id]);
+                        'INSERT INTO vacation_personal_limits (employee_id, year, personal_limit)
+                         VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE personal_limit = VALUES(personal_limit), updated_at = CURRENT_TIMESTAMP'
+                    )->execute([$id, $year, $limit]);
                     $this->db->prepare(
-                        'INSERT INTO vacation_limit_history (employee_id, old_limit, new_limit, changed_by, reason)
-                         VALUES (?, ?, ?, ?, ?)'
-                    )->execute([$id, $emp['personal_limit'], $limit, $byLogin, mb_substr($reason, 0, 500)]);
+                        'INSERT INTO vacation_limit_history (employee_id, year, old_limit, new_limit, changed_by, reason)
+                         VALUES (?, ?, ?, ?, ?, ?)'
+                    )->execute([$id, $year, $current, $limit, $byLogin, mb_substr($reason, 0, 500)]);
                     $applied++;
                 }
             }
@@ -845,23 +923,38 @@ final class VacationRepository
         }
     }
 
-    public function limitHistory(int $employeeId): array
+    public function limitHistory(int $employeeId, int $year): array
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM vacation_limit_history WHERE employee_id = ? ORDER BY created_at DESC'
+            'SELECT * FROM vacation_limit_history WHERE employee_id = ? AND (year IS NULL OR year = ?) ORDER BY created_at DESC'
         );
-        $stmt->execute([$employeeId]);
+        $stmt->execute([$employeeId, $year]);
         return $stmt->fetchAll();
     }
 
     public function effectiveLimit(int $employeeId, int $year): int
     {
-        $emp = $this->employeeById($employeeId);
-        if ($emp && $emp['personal_limit'] !== null) {
-            return (int)$emp['personal_limit'];
+        $stmt = $this->db->prepare(
+            'SELECT personal_limit FROM vacation_personal_limits WHERE employee_id = ? AND year = ?'
+        );
+        $stmt->execute([$employeeId, $year]);
+        $row = $stmt->fetchColumn();
+        if ($row !== false && $row !== null) {
+            return (int)$row;
         }
-        $settings = $this->latestYearSettings();
+        $settings = $this->yearSettings($year) ?: $this->latestYearSettings();
         return (int)$settings['default_limit'];
+    }
+
+    public function personalLimitsForYear(int $year): array
+    {
+        $stmt = $this->db->prepare('SELECT employee_id, personal_limit FROM vacation_personal_limits WHERE year = ?');
+        $stmt->execute([$year]);
+        $out = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $out[(int)$r['employee_id']] = $r['personal_limit'] === null ? null : (int)$r['personal_limit'];
+        }
+        return $out;
     }
 
     /* ---------- Администрирование ---------- */
@@ -875,6 +968,133 @@ final class VacationRepository
             (int)!empty($data['is_hr']),
             $employeeId,
         ]);
+    }
+
+    /** Уволенный/убранный сотрудник: пропадает со всех вкладок и из календарей. */
+    public function employeeDeactivate(int $employeeId): array
+    {
+        $this->db->prepare(
+            'UPDATE vacation_employees SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+        )->execute([$employeeId]);
+        return ['ok' => true];
+    }
+
+    public function employeeRestore(int $employeeId): void
+    {
+        $this->db->prepare(
+            'UPDATE vacation_employees SET active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+        )->execute([$employeeId]);
+    }
+
+    /* ---------- Годы ---------- */
+
+    public function actualYear(): int
+    {
+        $y = $this->db->query(
+            'SELECT year FROM vacation_year_settings WHERE is_current = 1 ORDER BY year DESC LIMIT 1'
+        )->fetchColumn();
+        if ($y !== false && $y !== null) {
+            return (int)$y;
+        }
+        return $this->latestYearSettings()['year'];
+    }
+
+    public function actualYearSettings(): array
+    {
+        $row = $this->db->query(
+            'SELECT * FROM vacation_year_settings WHERE is_current = 1 ORDER BY year DESC LIMIT 1'
+        )->fetch();
+        if (!$row) {
+            return $this->latestYearSettings();
+        }
+        return $row;
+    }
+
+    public function yearsList(): array
+    {
+        return $this->db->query(
+            'SELECT year, is_current, default_limit, collect_deadline, sign_deadline, collect_open FROM vacation_year_settings ORDER BY year'
+        )->fetchAll();
+    }
+
+    public function yearExists(int $year): bool
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM vacation_year_settings WHERE year = ?');
+        $stmt->execute([$year]);
+        return (int)$stmt->fetchColumn() > 0;
+    }
+
+    public function yearSettings(int $year): ?array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM vacation_year_settings WHERE year = ?');
+        $stmt->execute([$year]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    /** Создание года: настройки копируются (дедлайны пустые, окно закрыто), личные лимиты переносятся. */
+    public function createYear(int $year): array
+    {
+        if ($this->yearExists($year)) {
+            return ['ok' => false, 'message' => 'Год ' . $year . ' уже создан.'];
+        }
+        $cur = $this->actualYearSettings();
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare(
+                'INSERT INTO vacation_year_settings
+                    (year, default_limit, collect_deadline, sign_deadline, remind_days, collect_open, is_current)
+                 VALUES (?, ?, NULL, NULL, ?, 0, 0)'
+            )->execute([
+                $year,
+                (int)($cur['default_limit'] ?? 28),
+                (int)($cur['remind_days'] ?? 30),
+            ]);
+            // личные лимиты копируем из актуального года — кадры затем правят вручную или импортом
+            $this->db->prepare(
+                'INSERT INTO vacation_personal_limits (employee_id, year, personal_limit)
+                 SELECT employee_id, ?, personal_limit FROM vacation_personal_limits
+                 WHERE year = (SELECT mx FROM (SELECT MAX(year) AS mx FROM vacation_year_settings WHERE is_current = 1) t)'
+            )->execute([$year]);
+            $this->db->commit();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return ['ok' => true];
+    }
+
+    /** Переключение актуального года: по нему все видят календарь по умолчанию. */
+    public function setCurrentYear(int $year): void
+    {
+        $this->db->beginTransaction();
+        try {
+            $this->db->exec('UPDATE vacation_year_settings SET is_current = 0');
+            $this->db->prepare('UPDATE vacation_year_settings SET is_current = 1 WHERE year = ?')->execute([$year]);
+            $this->db->commit();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /** Сброс распределения: удаляются заявки и интервалы года (лимиты и настройки остаются), окно сбора открывается. */
+    public function resetYear(int $year): array
+    {
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare(
+                'DELETE FROM vacation_transfer_requests WHERE interval_id IS NOT NULL AND interval_id IN (
+                    SELECT vi.id FROM vacation_intervals vi JOIN vacation_requests vr ON vr.id = vi.request_id WHERE vr.year = ?)'
+            )->execute([$year]);
+            $this->db->prepare('DELETE FROM vacation_requests WHERE year = ?')->execute([$year]);
+            $this->db->prepare('UPDATE vacation_year_settings SET collect_open = 1 WHERE year = ?')->execute([$year]);
+            $this->db->commit();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return ['ok' => true];
     }
 
     public function logNotification(?int $employeeId, string $type, string $channel, string $subject, ?string $payload): void

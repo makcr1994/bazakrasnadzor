@@ -109,7 +109,7 @@ function doc_fail(string $message, int $status = 400): void
 
 function doc_template_type(?string $t): string
 {
-    return $t === 'transfer' ? 'transfer' : 'notice';
+    return $t === 'transfer' ? 'transfer' : ($t === 'unpaid' ? 'unpaid' : 'notice');
 }
 
 /* ---------- Русские даты и склонения ---------- */
@@ -160,6 +160,37 @@ function doc_dative_position(string $position): string
     if (preg_match('/я$/u', $low))       return mb_substr($first, 0, -1) . 'е' . $rest;
     if (preg_match('/[а-яё]$/u', $low))  return $first . 'у' . $rest; // согласный: Консультант → Консультанту
     return $pos;
+}
+
+
+/** Родительный падеж должности («государственного инспектора») — для шапки заявления. */
+function doc_genitive_position(string $position): string
+{
+    $pos = trim($position);
+    if ($pos === '') return $pos;
+    $parts = preg_split('/\s+/u', $pos) ?: [$pos];
+    $first = array_shift($parts);
+    $rest = $parts ? ' ' . implode(' ', $parts) : '';
+    $low = mb_strtolower($first);
+    if (preg_match('/(ый|ой)$/u', $low)) return mb_substr($first, 0, -2) . 'ого' . $rest;
+    if (preg_match('/ий$/u', $low))      return mb_substr($first, 0, -2) . 'его' . $rest;
+    if (preg_match('/ая$/u', $low))      return mb_substr($first, 0, -2) . 'ой' . $rest;
+    if (preg_match('/яя$/u', $low))      return mb_substr($first, 0, -2) . 'ей' . $rest;
+    if (preg_match('/а$/u', $low))       return mb_substr($first, 0, -1) . 'ы' . $rest;
+    if (preg_match('/я$/u', $low))       return mb_substr($first, 0, -1) . 'и' . $rest;
+    if (preg_match('/[а-яё]$/u', $low))  return $first . 'а' . $rest;
+    return $pos;
+}
+
+/** Отдел для «отдела …» в родительном падеже: слово «Отдел…» в начале отсекается. */
+function doc_department_gen(string $department): string
+{
+    $dep = trim((string)$department);
+    if ($dep === '') return '';
+    if (mb_stripos($dep, 'отдел') === 0) {
+        $dep = trim(mb_substr($dep, 5));
+    }
+    return $dep;
 }
 
 /** Диапазон дат: «с 14 по 19 декабря 2026 года.» / через месяц — «с 28 декабря 2026 по 11 января 2027 года.» */
@@ -408,6 +439,8 @@ $subs = [
     'FIO_INITIALS'    => $fioInitials,
     'FULL_NAME'       => (string)$owner['full_name'],
     'POSITION_NOM'    => trim((string)($owner['position'] ?? '')),
+    'POSITION_GEN'    => doc_genitive_position((string)($owner['position'] ?? '')),
+    'DEPARTMENT'      => doc_department_gen((string)($owner['department'] ?? '')),
     'DOC_DATE'        => date('d.m.Y'),
 ];
 
@@ -418,7 +451,7 @@ try {
     doc_fail('Ошибка генерации документа: ' . doc_admin_detail($e), 500);
 }
 
-$downloadName = ($type === 'transfer' ? 'Заявление_о_переносе_' : 'Уведомление_')
+$downloadName = ($type === 'transfer' ? 'Заявление_о_переносе_' : ($type === 'unpaid' ? 'Заявление_без_содержания_' : 'Уведомление_'))
     . str_replace(' ', '_', $fioInitials) . '_с_' . date('d.m.Y', strtotime((string)$iv['start_date'])) . '.docx';
 header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 header('Content-Length: ' . strlen($out));

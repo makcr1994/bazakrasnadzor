@@ -55,8 +55,17 @@ try {
     $repo = new VacationRepository(db('test'));
     $employee = $repo->ensureEmployee($currentUser);
     $employeeId = (int)$employee['id'];
-    $settings = $repo->latestYearSettings();
+    $reqYear = (int)($payload['year'] ?? 0);
+    if ($reqYear > 0) {
+        if (!$repo->yearExists($reqYear)) {
+            vacation_response(400, ['ok' => false, 'message' => 'Год ' . $reqYear . ' не настроен.']);
+        }
+        $settings = $repo->yearSettings($reqYear);
+    } else {
+        $settings = $repo->actualYearSettings();
+    }
     $year = (int)$settings['year'];
+    $actualYear = $repo->actualYear();
     $isAdmin = is_admin();
     $isManager = (int)$employee['is_manager'] === 1;
     $isHr = (int)$employee['is_hr'] === 1;
@@ -74,9 +83,21 @@ try {
         /* ---------- Общее ---------- */
         case 'state': {
             $limit = $repo->effectiveLimit($employeeId, $year);
-            $req = $repo->findRequest($employeeId, $year);
+            $req = $repo->findRequest($employeeId, $year, false);
+            $unpaidReq = $repo->findRequest($employeeId, $year, true);
             $requestId = $req ? (int)$req['id'] : 0;
+            $unpaidRequestId = $unpaidReq ? (int)$unpaidReq['id'] : 0;
             $used = $requestId ? $repo->activeIntervalDays($requestId) : 0;
+            $unpaidUsed = $unpaidRequestId ? $repo->activeIntervalDays($unpaidRequestId) : 0;
+            $intervalsAll = [];
+            foreach ([$requestId, $unpaidRequestId] as $rid) {
+                if (!$rid) continue;
+                foreach ($repo->intervalsOf($rid, false) as $iv) {
+                    $iv['request_status'] = ($rid === $unpaidRequestId) ? ($unpaidReq['status'] ?? null) : ($req['status'] ?? null);
+                    $iv['is_unpaid_request'] = ($rid === $unpaidRequestId) ? 1 : 0;
+                    $intervalsAll[] = $iv;
+                }
+            }
 
             $groups = $repo->groupsOfEmployee($employeeId);
             $colleagueIds = [];
@@ -160,7 +181,16 @@ try {
                     'reviewed_by' => $req['reviewed_by'],
                     'reviewed_at' => $req['reviewed_at'],
                 ] : null,
-                'intervals' => $requestId ? $repo->intervalsOf($requestId, false) : [],
+                'intervals' => $intervalsAll,
+                'unpaid_request' => $unpaidReq ? [
+                    'status' => $unpaidReq['status'],
+                    'manager_comment' => $unpaidReq['manager_comment'],
+                    'reviewed_by' => $unpaidReq['reviewed_by'],
+                    'reviewed_at' => $unpaidReq['reviewed_at'],
+                ] : null,
+                'unpaid_used' => $unpaidUsed,
+                'actual_year' => $actualYear,
+                'years' => $repo->yearsList(),
                 'colleagues' => $colleagues,
                 'colleague_intervals' => $colleagueIntervals,
                 'colleague_basis' => $colleagueBasis,
@@ -175,6 +205,7 @@ try {
                 'start_date' => (string)($payload['start_date'] ?? ''),
                 'end_date' => (string)($payload['end_date'] ?? ''),
                 'bonus_requested' => (bool)($payload['bonus_requested'] ?? false),
+                'unpaid' => (bool)($payload['unpaid'] ?? false),
                 'comment' => (string)($payload['comment'] ?? ''),
             ]);
             if (!empty($r['ok'])) {
@@ -207,7 +238,7 @@ try {
             vacation_response(200, $repo->cancelInterval($employeeId, $year, vacation_id($payload, 'interval_id')));
 
         case 'submit': {
-            $r = $repo->submitRequest($employeeId, $year, (bool)($payload['force'] ?? false));
+            $r = $repo->submitRequest($employeeId, $year, (bool)($payload['force'] ?? false), (bool)($payload['unpaid'] ?? false));
             vacation_response(200, $r);
         }
 
@@ -249,6 +280,7 @@ try {
             foreach ($employees as $e) {
                 $ids[] = (int)$e['id'];
                 $r2 = $repo->findRequest((int)$e['id'], $year);
+                $r2u = $repo->findRequest((int)$e['id'], $year, true);
                 $used = $r2 ? $repo->activeIntervalDays((int)$r2['id']) : 0;
                 $hasBonus = false;
                 if ($r2) {
@@ -269,6 +301,13 @@ try {
                     'manager_comment' => $r2 ? $r2['manager_comment'] : null,
                     'reviewed_by' => $r2 ? $r2['reviewed_by'] : null,
                     'has_bonus' => $hasBonus,
+                    'unpaid' => $r2u ? [
+                        'status' => $r2u['status'],
+                        'manager_comment' => $r2u['manager_comment'],
+                        'reviewed_by' => $r2u['reviewed_by'],
+                        'used' => $repo->activeIntervalDays((int)$r2u['id']),
+                        'intervals' => $repo->intervalsOf((int)$r2u['id']),
+                    ] : null,
                 ];
             }
             // черновики сотрудников отдела тоже видны руководителю — для сводного календаря
@@ -276,11 +315,11 @@ try {
             if ($ids) {
                 $placeholders2 = implode(',', array_fill(0, count($ids), '?'));
                 $stmt = db('test')->prepare(
-                    "SELECT vr.employee_id, e.full_name, vr.status AS request_status, vi.start_date, vi.end_date, vi.days
+                    "SELECT vr.employee_id, e.full_name, vr.status AS request_status, vi.start_date, vi.end_date, vi.days, vi.unpaid
                      FROM vacation_intervals vi
                      JOIN vacation_requests vr ON vr.id = vi.request_id
                      JOIN vacation_employees e ON e.id = vr.employee_id
-                     WHERE vi.status = 'active' AND vr.year = ? AND vr.employee_id IN ($placeholders2)"
+                     WHERE vi.status = 'active' AND vr.year = ? AND e.active = 1 AND vr.employee_id IN ($placeholders2)"
                 );
                 $stmt->execute(array_merge([$year], $ids));
                 $deptIntervals = $stmt->fetchAll();
@@ -319,7 +358,7 @@ try {
             if (!$isAdmin && ($department === null || $target['department'] !== $department) && !$inOwnGroups) {
                 vacation_response(403, ['ok' => false, 'message' => 'Сотрудник не из вашего отдела или группы.']);
             }
-            vacation_response(200, $repo->approve((int)$target['id'], $year, $employee['login']));
+            vacation_response(200, $repo->approve((int)$target['id'], $year, $employee['login'], (bool)($payload['unpaid'] ?? false)));
         }
 
         case 'return': {
@@ -336,7 +375,8 @@ try {
                 vacation_response(403, ['ok' => false, 'message' => 'Сотрудник не из вашего отдела или группы.']);
             }
             vacation_response(200, $repo->returnRequest(
-                (int)$target['id'], $year, $employee['login'], (string)($payload['comment'] ?? '')
+                (int)$target['id'], $year, $employee['login'], (string)($payload['comment'] ?? ''),
+                (bool)($payload['unpaid'] ?? false)
             ));
         }
 
@@ -386,6 +426,7 @@ try {
                 ];
             }
             $emps = [];
+            $lims = $repo->personalLimitsForYear($year);
             foreach ($repo->allEmployees() as $e) {
                 $emps[] = [
                     'id' => (int)$e['id'],
@@ -393,7 +434,7 @@ try {
                     'full_name' => $e['full_name'],
                     'department' => $e['department'],
                     'position' => $e['position'],
-                    'personal_limit' => $e['personal_limit'] === null ? null : (int)$e['personal_limit'],
+                    'personal_limit' => array_key_exists((int)$e['id'], $lims) ? $lims[(int)$e['id']] : null,
                 ];
             }
             $periods = [];
@@ -435,7 +476,7 @@ try {
                 vacation_response(403, ['ok' => false, 'message' => 'Недостаточно прав.']);
             }
             $id = vacation_id($payload, 'employee_id');
-            vacation_response(200, ['ok' => true, 'history' => $repo->limitHistory($id)]);
+            vacation_response(200, ['ok' => true, 'history' => $repo->limitHistory($id, $year)]);
         }
 
         case 'set_limit': {
@@ -447,7 +488,7 @@ try {
                 vacation_response(400, ['ok' => false, 'message' => 'Лимит должен быть от 1 до 365.']);
             }
             vacation_response(200, $repo->setLimit(
-                vacation_id($payload, 'employee_id'), $limit, $employee['login'],
+                vacation_id($payload, 'employee_id'), $year, $limit, $employee['login'],
                 (string)($payload['reason'] ?? '')
             ));
         }
@@ -461,7 +502,7 @@ try {
                 vacation_response(400, ['ok' => false, 'message' => 'Список лимитов пуст или слишком велик.']);
             }
             $reason = (string)($payload['reason'] ?? '');
-            vacation_response(200, $repo->importLimits($items, $employee['login'], $reason));
+            vacation_response(200, $repo->importLimits($items, $year, $employee['login'], $reason));
         }
 
         case 'hr_transfer_approve': {
@@ -501,6 +542,7 @@ try {
             vacation_response(200, [
                 'ok' => true,
                 'settings' => $settings,
+                'years' => $repo->yearsList(),
                 'holidays' => $repo->holidaysForYear($year),
                 'employees' => $repo->allEmployees(false),
                 'notifications' => $repo->notifications(),
@@ -555,6 +597,66 @@ try {
                 'is_manager' => (bool)($payload['is_manager'] ?? false),
                 'is_hr' => (bool)($payload['is_hr'] ?? false),
             ]);
+            vacation_response(200, ['ok' => true]);
+        }
+
+        case 'year_create': {
+            if (!$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только администратору.']);
+            }
+            $y = (int)($payload['year'] ?? 0);
+            if ($y < 2026 || $y > 2100) {
+                vacation_response(400, ['ok' => false, 'message' => 'Некорректный год.']);
+            }
+            vacation_response(200, $repo->createYear($y));
+        }
+
+        case 'year_activate': {
+            if (!$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только администратору.']);
+            }
+            $y = (int)($payload['year'] ?? 0);
+            if (!$repo->yearExists($y)) {
+                vacation_response(400, ['ok' => false, 'message' => 'Год не настроен.']);
+            }
+            $repo->setCurrentYear($y);
+            vacation_response(200, ['ok' => true]);
+        }
+
+        case 'year_reset': {
+            if (!$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только администратору.']);
+            }
+            $y = (int)($payload['year'] ?? 0);
+            if ((string)$y !== (string)($payload['confirm'] ?? '')) {
+                vacation_response(400, ['ok' => false, 'message' => 'Подтвердите действие: введите год распределения, который сбрасывается.']);
+            }
+            if (!$repo->yearExists($y)) {
+                vacation_response(400, ['ok' => false, 'message' => 'Год не настроен.']);
+            }
+            vacation_response(200, $repo->resetYear($y));
+        }
+
+        case 'employee_deactivate': {
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только отделу кадров.']);
+            }
+            $id = vacation_id($payload, 'employee_id');
+            if ($id === $employeeId) {
+                vacation_response(400, ['ok' => false, 'message' => 'Нельзя убрать себя из списка.']);
+            }
+            $t = $repo->employeeById($id);
+            if (!$t) {
+                vacation_response(404, ['ok' => false, 'message' => 'Сотрудник не найден.']);
+            }
+            vacation_response(200, $repo->employeeDeactivate($id));
+        }
+
+        case 'employee_restore': {
+            if (!$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только администратору.']);
+            }
+            $repo->employeeRestore(vacation_id($payload, 'employee_id'));
             vacation_response(200, ['ok' => true]);
         }
 

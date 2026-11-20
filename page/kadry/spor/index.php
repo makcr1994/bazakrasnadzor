@@ -16,7 +16,7 @@
 
     <main>
         <div class="container">
-<section id="view-spor" class="section-view" hidden>
+<section id="view-spor" class="section-view">
         <a href="/page/kadry/" class="back-link"><i class="fas fa-arrow-left"></i> Все разделы</a>
         <div class="hero">
           <div class="hero-tag">

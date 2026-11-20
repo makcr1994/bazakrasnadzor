@@ -105,4 +105,4 @@ $isAdmin = is_admin();
     }
 </style>
 
-<script src="js/themes_change.js"> </script>
+<script src="/js/themes_change.js"> </script>

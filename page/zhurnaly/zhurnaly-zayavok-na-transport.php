@@ -859,7 +859,7 @@ if (isset($_GET['edit'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Заявки на автотранспорт | База знаний</title>
-    <?php include __DIR__ . '/../head_end.php'; ?>
+    <?php include __DIR__ . '/../../head_end.php'; ?>
     
     <style>
       #edit-card {
@@ -873,7 +873,7 @@ if (isset($_GET['edit'])) {
 <div class="glow-orb orb-1"></div>
 <div class="glow-orb orb-2"></div>
 
-<?php include __DIR__ . '/../header.php'; ?>
+<?php include __DIR__ . '/../../header.php'; ?>
 
 <div class="transport-container">
     <div class="page-header">
@@ -1146,7 +1146,7 @@ if (isset($_GET['edit'])) {
     </div>
 </div>
 
-<?php include __DIR__ . '/../footer.php'; ?>
+<?php include __DIR__ . '/../../footer.php'; ?>
 
 <?php if (isset($_SESSION['success_message'])): ?>
       <div id="notification" class="notification">

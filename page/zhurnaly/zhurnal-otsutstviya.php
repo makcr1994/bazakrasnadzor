@@ -161,12 +161,12 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Журнал отсутствия | База знаний</title>
-    <?php include __DIR__ . '/../head_end.php'; ?>
+    <?php include __DIR__ . '/../../head_end.php'; ?>
 </head>
 
 
 <body>
-  <?php include __DIR__ . '/../header.php'; ?>
+  <?php include __DIR__ . '/../../header.php'; ?>
 
     <div class="noise"></div>
     <div class="glow-orb orb-1"></div>
@@ -344,7 +344,7 @@ try {
         </div>
     </div>
 
-    <?php include __DIR__ . '/../footer.php'; ?>
+    <?php include __DIR__ . '/../../footer.php'; ?>
     
     <?php if (isset($_SESSION['success'])): ?>
           <div id="notification" class="notification">

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Журналы заявок | База знаний</title>
-    <?php include __DIR__ . '/../head_end.php'; ?>
+    <?php include __DIR__ . '/../../head_end.php'; ?>
 </head>
 <body>
 
@@ -12,7 +12,7 @@
     <div class="glow-orb orb-1"></div>
     <div class="glow-orb orb-2"></div>
     
-    <?php include __DIR__ . '/../header.php'; ?>
+    <?php include __DIR__ . '/../../header.php'; ?>
 
     <main>
         <div class="container">
@@ -72,7 +72,7 @@
         </div>
     </main>
 
-   <?php include __DIR__ . '/../footer.php'; ?>
+   <?php include __DIR__ . '/../../footer.php'; ?>
 
 </body>
 </html>

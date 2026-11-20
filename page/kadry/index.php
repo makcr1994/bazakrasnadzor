@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Кадровые вопросы | База знаний</title>
     <?php include __DIR__ . '/../../head_end.php'; ?>
+    <link rel="stylesheet" href="/css/kadry.css?v=<?= @filemtime($_SERVER["DOCUMENT_ROOT"]."/css/kadry.css") ?: date("YmdHis") ?>">
 </head>
 <body>
 

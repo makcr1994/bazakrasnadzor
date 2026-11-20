@@ -389,8 +389,10 @@ try {
             foreach ($repo->allEmployees() as $e) {
                 $emps[] = [
                     'id' => (int)$e['id'],
+                    'login' => $e['login'],
                     'full_name' => $e['full_name'],
                     'department' => $e['department'],
+                    'position' => $e['position'],
                     'personal_limit' => $e['personal_limit'] === null ? null : (int)$e['personal_limit'],
                 ];
             }
@@ -423,6 +425,7 @@ try {
                 'transfers' => $transfers,
                 'periods' => $periods,
                 'employees' => $emps,
+                'default_limit' => (int)$repo->latestYearSettings()['default_limit'],
                 'csrf' => csrf_token(),
             ]);
         }
@@ -447,6 +450,18 @@ try {
                 vacation_id($payload, 'employee_id'), $limit, $employee['login'],
                 (string)($payload['reason'] ?? '')
             ));
+        }
+
+        case 'limits_import': {
+            if (!$isHr && !$isAdmin) {
+                vacation_response(403, ['ok' => false, 'message' => 'Раздел доступен только отделу кадров.']);
+            }
+            $items = $payload['items'] ?? null;
+            if (!is_array($items) || count($items) === 0 || count($items) > 2000) {
+                vacation_response(400, ['ok' => false, 'message' => 'Список лимитов пуст или слишком велик.']);
+            }
+            $reason = (string)($payload['reason'] ?? '');
+            vacation_response(200, $repo->importLimits($items, $employee['login'], $reason));
         }
 
         case 'hr_transfer_approve': {

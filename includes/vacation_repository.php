@@ -775,6 +775,76 @@ final class VacationRepository
         return ['ok' => true];
     }
 
+    /**
+     * Массовое изменение индивидуальных лимитов (импорт из CSV, v35).
+     * Элемент: ['employee_id' => int, 'limit' => int|null]. NULL — сброс на базовый лимит года.
+     * Неизменённые значения пропускаются; каждое изменение фиксируется в vacation_limit_history.
+     */
+    public function importLimits(array $items, string $byLogin, string $reason): array
+    {
+        $applied = 0;
+        $skipped = 0;
+        $errors = [];
+        $this->db->beginTransaction();
+        try {
+            $default = (int)$this->latestYearSettings()['default_limit'];
+            foreach ($items as $it) {
+                if (!is_array($it) || !isset($it['employee_id']) || !array_key_exists('limit', $it)) {
+                    $errors[] = 'некорректный элемент списка';
+                    continue;
+                }
+                $id = (int)$it['employee_id'];
+                $emp = $this->employeeById($id);
+                if (!$emp) {
+                    $errors[] = 'сотрудник #' . $id . ' не найден';
+                    continue;
+                }
+                $limit = $it['limit'];
+                if ($limit === null) {
+                    if ($emp['personal_limit'] === null) {
+                        $skipped++;
+                        continue;
+                    }
+                    $this->db->prepare(
+                        'UPDATE vacation_employees SET personal_limit = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+                    )->execute([$id]);
+                    $this->db->prepare(
+                        'INSERT INTO vacation_limit_history (employee_id, old_limit, new_limit, changed_by, reason)
+                         VALUES (?, ?, ?, ?, ?)'
+                    )->execute([$id, $emp['personal_limit'], $default, $byLogin, mb_substr($reason, 0, 500)]);
+                    $applied++;
+                } else {
+                    if (!is_numeric($limit)) {
+                        $errors[] = 'некорректный лимит у сотрудника #' . $id;
+                        continue;
+                    }
+                    $limit = (int)$limit;
+                    if ($limit < 1 || $limit > 365) {
+                        $errors[] = 'лимит вне диапазона 1-365 у сотрудника #' . $id;
+                        continue;
+                    }
+                    if ($emp['personal_limit'] !== null && (int)$emp['personal_limit'] === $limit) {
+                        $skipped++;
+                        continue;
+                    }
+                    $this->db->prepare(
+                        'UPDATE vacation_employees SET personal_limit = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+                    )->execute([$limit, $id]);
+                    $this->db->prepare(
+                        'INSERT INTO vacation_limit_history (employee_id, old_limit, new_limit, changed_by, reason)
+                         VALUES (?, ?, ?, ?, ?)'
+                    )->execute([$id, $emp['personal_limit'], $limit, $byLogin, mb_substr($reason, 0, 500)]);
+                    $applied++;
+                }
+            }
+            $this->db->commit();
+            return ['ok' => true, 'applied' => $applied, 'skipped' => $skipped, 'errors' => $errors];
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
     public function limitHistory(int $employeeId): array
     {
         $stmt = $this->db->prepare(

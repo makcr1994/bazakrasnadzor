@@ -812,6 +812,29 @@
                 tb.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted)">Утверждённых графиков пока нет</td></tr>';
             }
             // редактор лимитов
+            // панель выгрузки/загрузки индивидуальных лимитов (v35)
+            var ltable = $('#hrLimits');
+            var lbar = $('#hrLimitBar');
+            if (!lbar) {
+                lbar = document.createElement('div');
+                lbar.id = 'hrLimitBar';
+                lbar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0;';
+                var lbExp = el('button', 'vac-btn', 'Выгрузить лимиты (CSV)');
+                lbExp.addEventListener('click', exportLimitsCsv);
+                var lbImp = el('button', 'vac-btn', 'Загрузить исправленную версию');
+                lbImp.addEventListener('click', function () { document.getElementById('hrLimitFile').click(); });
+                var lbHint = el('span', 'vac-history', 'пустая ячейка = вернуть базовый лимит');
+                lbar.appendChild(lbExp); lbar.appendChild(lbImp); lbar.appendChild(lbHint);
+                var lf = document.createElement('input');
+                lf.type = 'file'; lf.id = 'hrLimitFile'; lf.accept = '.csv';
+                lf.style.display = 'none';
+                lf.addEventListener('change', function () {
+                    if (this.files && this.files[0]) importLimitsCsv(this.files[0]);
+                    this.value = '';
+                });
+                lbar.appendChild(lf);
+                ltable.parentNode.insertBefore(lbar, ltable);
+            }
             var lb = $('#hrLimits tbody');
             lb.innerHTML = '';
             d.employees.forEach(function (e) {
@@ -1053,6 +1076,167 @@
                 }
             }).catch(function (err) { toast(err && err.message ? err.message : 'Ошибка загрузки файла', 'error'); });
     });
+
+    /* ---------- выгрузка/загрузка индивидуальных лимитов (v35) ---------- */
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function exportLimitsCsv() {
+        if (!HR || !HR.employees) return;
+        var rows = [['Логин', 'ФИО', 'Отдел', 'Должность', 'Индивидуальный лимит', 'Базовый лимит']];
+        HR.employees.forEach(function (e) {
+            rows.push([
+                e.login || '',
+                e.full_name || '',
+                e.department || '',
+                e.position || '',
+                e.personal_limit === null ? '' : e.personal_limit,
+                HR.default_limit
+            ]);
+        });
+        var csv = '\ufeff' + rows.map(function (r) {
+            return r.map(function (v) { return '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(';');
+        }).join('\r\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'vacation_limits_' + HR.year + '.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    function parseDelimCsv(text, delim) {
+        var rows = [], row = [], cur = '', inQ = false, i = 0;
+        while (i < text.length) {
+            var ch = text[i];
+            if (inQ) {
+                if (ch === '"') {
+                    if (text[i + 1] === '"') { cur += '"'; i += 2; continue; }
+                    inQ = false; i++; continue;
+                }
+                cur += ch; i++;
+            } else if (ch === '"') {
+                inQ = true; i++;
+            } else if (ch === delim) {
+                row.push(cur); cur = ''; i++;
+            } else if (ch === '\n' || ch === '\r') {
+                if (ch === '\r' && text[i + 1] === '\n') i++;
+                row.push(cur); rows.push(row); row = []; cur = ''; i++;
+            } else {
+                cur += ch; i++;
+            }
+        }
+        if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+        return rows;
+    }
+
+    function openLimitsPreview(title, html, applyLabel, onApply) {
+        var ov = document.createElement('div');
+        ov.className = 'vac-modal-overlay show';
+        ov.innerHTML =
+            '<div class="vac-modal">' +
+            '<h3>' + escapeHtml(title) + '</h3>' +
+            '<p style="color:var(--text-light);white-space:pre-wrap;max-height:50vh;overflow:auto">' + html + '</p>' +
+            '<div class="vac-modal-actions">' +
+            '<button type="button" class="vac-btn" data-a="cancel">Отмена</button>' +
+            '<button type="button" class="vac-btn vac-btn-ok" data-a="apply">' + escapeHtml(applyLabel) + '</button>' +
+            '</div></div>';
+        document.body.appendChild(ov);
+        ov.querySelector('[data-a="cancel"]').addEventListener('click', function () { ov.remove(); });
+        ov.querySelector('[data-a="apply"]').addEventListener('click', function () { ov.remove(); onApply(); });
+    }
+
+    function importLimitsCsv(file) {
+        var fr = new FileReader();
+        fr.onload = function () {
+            var bytes = new Uint8Array(fr.result);
+            var text;
+            try {
+                text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+                if (bytes[0] !== 0xEF && /[\uFFFD]/.test(text)) {
+                    text = new TextDecoder('windows-1251').decode(bytes);
+                }
+            } catch (e) {
+                text = new TextDecoder('windows-1251').decode(bytes);
+            }
+            if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+
+            var firstLine = (text.split('\n')[0] || '');
+            var delim = firstLine.split(';').length >= firstLine.split(',').length ? ';' : ',';
+            var rows = parseDelimCsv(text, delim);
+            if (rows.length < 2) {
+                openModalText('Импорт лимитов', 'Файл пуст или не распознан.');
+                return;
+            }
+            var head = rows[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+            var iLogin = head.findIndex(function (h) { return h.indexOf('логин') >= 0; });
+            var iLimit = head.findIndex(function (h) {
+                return h.indexOf('индивидуальн') >= 0 || h.indexOf('персональн') >= 0 ||
+                    (h.indexOf('личн') >= 0 && h.indexOf('лимит') >= 0);
+            });
+            if (iLimit < 0) iLimit = head.findIndex(function (h) { return h.indexOf('лимит') >= 0; });
+            if (iLogin < 0 || iLimit < 0) {
+                openModalText('Импорт лимитов',
+                    'Не найдены колонки «Логин» и «Индивидуальный лимит».\n' +
+                    'Используйте файл, выгруженный кнопкой «Выгрузить лимиты (CSV)» — правьте значения и загружайте обратно.');
+                return;
+            }
+            var byLogin = {};
+            (HR.employees || []).forEach(function (e) {
+                byLogin[String(e.login || '').trim().toLowerCase()] = e;
+            });
+            var changes = [], errors = [], unchanged = 0;
+            for (var i = 1; i < rows.length; i++) {
+                var r = rows[i];
+                if (!r || r.length < 2) continue;
+                var login = String(r[iLogin] || '').trim().toLowerCase();
+                if (!login) continue;
+                var raw = String(r[iLimit] || '').trim().replace(/\s+/g, '').replace(',', '.');
+                var emp = byLogin[login];
+                if (!emp) { errors.push('строка ' + (i + 1) + ': логин «' + r[iLogin] + '» не найден'); continue; }
+                if (raw === '') {
+                    if (emp.personal_limit === null) { unchanged++; continue; }
+                    changes.push({ employee_id: emp.id, limit: null, label: emp.full_name + ' (' + emp.login + '): ' + emp.personal_limit + ' → базовый (' + HR.default_limit + ')' });
+                } else if (/^\d+$/.test(raw) && +raw >= 1 && +raw <= 365) {
+                    if (emp.personal_limit !== null && +raw === emp.personal_limit) { unchanged++; continue; }
+                    changes.push({ employee_id: emp.id, limit: +raw, label: emp.full_name + ' (' + emp.login + '): ' + (emp.personal_limit === null ? 'базовый' : emp.personal_limit) + ' → ' + (+raw) });
+                } else {
+                    errors.push('строка ' + (i + 1) + ': некорректный лимит «' + r[iLimit] + '» (нужно число 1–365 или пусто)');
+                }
+            }
+            if (errors.length) {
+                openModalText('Импорт лимитов — файл не применён',
+                    'Найдены ошибки, ничего не изменено:\n' + errors.join('\n') + '\n\nИсправьте файл и загрузите снова.');
+                return;
+            }
+            if (!changes.length) {
+                openModalText('Импорт лимитов', 'Изменений нет: все значения совпадают с текущими.');
+                return;
+            }
+            var list = changes.slice(0, 150).map(function (c, n) { return (n + 1) + '. ' + escapeHtml(c.label); }).join('\n');
+            if (changes.length > 150) list += '\n… и ещё ' + (changes.length - 150);
+            openLimitsPreview(
+                'Импорт лимитов — предпросмотр',
+                'Будет изменено: ' + changes.length + ', без изменений: ' + unchanged + '.\n\n' + list,
+                'Применить (' + changes.length + ')',
+                function () {
+                    var reason = prompt('Причина изменения (будет записана в историю), необязательно:', 'Импорт из CSV') || 'Импорт из CSV';
+                    api('limits_import', {
+                        reason: reason,
+                        items: changes.map(function (c) { return { employee_id: c.employee_id, limit: c.limit }; })
+                    }).then(function (r) {
+                        if (r.ok) {
+                            toast('Применено изменений: ' + r.applied + (r.skipped ? ', пропущено: ' + r.skipped : '') + (r.errors && r.errors.length ? ', ошибок: ' + r.errors.length : ''), 'ok');
+                            loadHr();
+                        } else if (r.message) toast(r.message, 'error');
+                    }).catch(function () {});
+                }
+            );
+        };
+        fr.onerror = function () { toast('Не удалось прочитать файл', 'error'); };
+        fr.readAsArrayBuffer(file);
+    }
 
     /* ---------- модалка текста ---------- */
     function openModalText(title, text) {

@@ -258,7 +258,7 @@ if ($pdo !== null) {
                     </div>
                 </a>
 
-                <a href="slide2.php" class="card">
+                <a href="page/novym-sotrudnikam/" class="card">
                     <div class="card-icon"><i class="fas fa-user-graduate"></i></div>
                     <h3>Для новых сотрудников</h3>
                     <p>Пошаговые инструкции при поступлении</p>
@@ -268,7 +268,7 @@ if ($pdo !== null) {
                     </div>
                 </a>
 
-                <a href="slide1.php" class="card">
+                <a href="page/kadry/" class="card">
                     <div class="card-icon"><i class="fas fa-briefcase"></i></div>
                     <h3>Кадровые вопросы</h3>
                     <p>Шаблоны документов</p>
@@ -345,9 +345,9 @@ if ($pdo !== null) {
                 add('a[href="page/zhurnaly/zhurnaly.php"].card', 'Журналы заявок',
                     'Заявки на <strong>автотранспорт</strong>, журнал <strong>отсутствия</strong> сотрудников, ' +
                     'бронь <strong>716 кабинета</strong> и заявки в ИТ-отдел.', 'bottom');
-                add('a[href="slide2.php"].card', 'Для новых сотрудников',
+                add('a[href="page/novym-sotrudnikam/"].card', 'Для новых сотрудников',
                     '<strong>9 обязательных шагов</strong> при поступлении: инструктажи, пароль, ЭП и доступы.', 'bottom');
-                add('a[href="slide1.php"].card', 'Кадровые вопросы',
+                add('a[href="page/kadry/"].card', 'Кадровые вопросы',
                     '<strong>14 шаблонов</strong> документов: заявления, справки, схемы процесса.', 'bottom');
                 add('#testCard', 'Тестирование',
                     'Проверка знаний в области ИТ: пробный режим — 25 вопросов, ' +

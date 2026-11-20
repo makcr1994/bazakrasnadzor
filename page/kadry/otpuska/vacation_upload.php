@@ -23,9 +23,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/includes/vacation_repository.php';
+require_once __DIR__ . '/../../../auth.php';
+require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../../includes/vacation_repository.php';
 
 secure_session_start();
 
@@ -144,7 +144,7 @@ function vacation_csv_rows(string $path): array
 /** LDAP-кэш: map логин -> {full_name, email} и обратный map e-mail -> логин */
 function vacation_ldap_maps(): array
 {
-    $cacheFile = __DIR__ . '/cache/employees.cache';
+    $cacheFile = __DIR__ . '/../../../cache/employees.cache';
     $byLogin = [];
     $byEmail = [];
     if (is_file($cacheFile)) {

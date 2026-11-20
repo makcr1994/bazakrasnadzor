@@ -16,9 +16,9 @@ declare(strict_types=1);
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/includes/vacation_repository.php';
+require_once __DIR__ . '/../../../auth.php';
+require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../../includes/vacation_repository.php';
 
 secure_session_start();
 
@@ -340,7 +340,7 @@ if (($_GET['action'] ?? '') === 'download_template') {
         $filename = (string)$row['filename'];
         $content = (string)$row['content'];
     } else {
-        $path = __DIR__ . '/templates/' . $type . '_template.docx';
+        $path = __DIR__ . '/../../../templates/' . $type . '_template.docx';
         if (!is_file($path)) doc_fail('Шаблон не загружен: нет записи в базе и файла по умолчанию ' . $type . '_template.docx.', 404);
         $filename = basename($path);
         $content = (string)file_get_contents($path);
@@ -384,7 +384,7 @@ $row = $repo->templateLatest($type);
 if ($row) {
     $content = (string)$row['content'];
 } else {
-    $path = __DIR__ . '/templates/' . $type . '_template.docx';
+    $path = __DIR__ . '/../../../templates/' . $type . '_template.docx';
     if (!is_file($path)) doc_fail('Шаблон не загружен: загрузите его в «Настройках» или положите файл templates/' . $type . '_template.docx.', 404);
     $content = (string)file_get_contents($path);
 }

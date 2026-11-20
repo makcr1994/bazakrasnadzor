@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Новым сотрудникам | База знаний</title>
-    <?php include 'head_end.php'; ?>
+    <?php include __DIR__ . '/../../head_end.php'; ?>
 </head>
 
 <body>
@@ -13,7 +13,7 @@
     <div class="noise"></div>
     <div class="glow-orb orb-1"></div>
     <div class="glow-orb orb-2"></div>
-    <?php include 'header.php'; ?>
+    <?php include __DIR__ . '/../../header.php'; ?>
 
     <main>
         <div class="container">
@@ -46,7 +46,7 @@
                         <div class="step-title">Инструктаж по ГО и ЧС</div>
                     </div>
                     <div class="step-desc">
-                        Пройти вводный <a href="files/ЧС2026.pdf" download>инструктаж</a> по ГО и ЧС в 711 кабинете у
+                        Пройти вводный <a href="/files/ЧС2026.pdf" download>инструктаж</a> по ГО и ЧС в 711 кабинете у
                         Бибик Алексея Николаевича.
                     </div>
                 </div>
@@ -57,7 +57,7 @@
                         <div class="step-title">Инструктаж по информационной безопасности</div>
                     </div>
                     <div class="step-desc">
-                        Пройти <a href="files/vvodni.pptx" download>вводный инструктаж</a> по информационной
+                        Пройти <a href="/files/vvodni.pptx" download>вводный инструктаж</a> по информационной
                         безопасности в 615 кабинете у Ростовцева Максима Юрьевича.
                     </div>
                 </div>
@@ -123,13 +123,13 @@
                     </div>
                     <div class="step-desc">
                         Получить токен в 608 кабинете у Тепловой Ирины Георгиевны. Зарегистрировать токен в 615
-                        кабинете. Подать запрос и получить ЭП согласно <a href="files/EP.docx" download>инструкции</a>.
+                        кабинете. Подать запрос и получить ЭП согласно <a href="/files/EP.docx" download>инструкции</a>.
                     </div>
                 </div>
             </div>
         </div>
     </main>
-    <?php include 'footer.php'; ?>
+    <?php include __DIR__ . '/../../footer.php'; ?>
 
 
 </body>

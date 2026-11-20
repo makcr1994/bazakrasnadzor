@@ -3,9 +3,9 @@
  * «График отпусков» — страница модуля.
  * Роли: сотрудник / начальник отдела (is_manager) / отдел кадров (is_hr) / администратор.
  */
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/includes/vacation_repository.php';
+require_once __DIR__ . '/../../../auth.php';
+require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../../includes/vacation_repository.php';
 
 secure_session_start();
 try {
@@ -23,15 +23,15 @@ $vacCsrf = csrf_token();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>График отпусков | База знаний</title>
-  <?php include 'head_end.php'; ?>
-  <link rel="stylesheet" href="css/vacation.css">
+  <?php include __DIR__ . '/../../../head_end.php'; ?>
+  <link rel="stylesheet" href="/css/vacation.css">
 </head>
 <body>
   <div class="noise"></div>
   <div class="glow-orb orb-1"></div>
   <div class="glow-orb orb-2"></div>
 
-  <?php include 'header.php'; ?>
+  <?php include __DIR__ . '/../../../header.php'; ?>
 
   <main>
     <div class="container">
@@ -283,6 +283,6 @@ $vacCsrf = csrf_token();
   </div>
 
   <script>window.VAC_CSRF = <?php echo json_encode($vacCsrf); ?>;</script>
-  <script src="js/vacation.js?v=<?= @filemtime($_SERVER["DOCUMENT_ROOT"]."/js/vacation.js") ?: date("YmdHis") ?>"></script>
+  <script src="/js/vacation.js?v=<?= @filemtime($_SERVER["DOCUMENT_ROOT"]."/js/vacation.js") ?: date("YmdHis") ?>"></script>
 </body>
 </html>

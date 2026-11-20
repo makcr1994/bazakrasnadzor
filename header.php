@@ -39,7 +39,7 @@ $isAdmin = is_admin();
             
             <div class="header-center">
                 <?php if ($isAdmin): ?>
-                    <a href="admin.php" class="admin-btn">
+                    <a href="/admin.php" class="admin-btn">
                         <i class="fas fa-cog"></i> Админ-панель
                     </a>
                 <?php endif; ?>

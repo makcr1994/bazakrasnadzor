@@ -25,9 +25,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
     vacation_response(405, ['ok' => false, 'message' => 'Недопустимый запрос.']);
 }
 
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/includes/vacation_repository.php';
+require_once __DIR__ . '/../../../auth.php';
+require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../../includes/vacation_repository.php';
 
 secure_session_start();
 

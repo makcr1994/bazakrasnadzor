@@ -16,3 +16,6 @@ cache/*.cache
 # Системное
 .DS_Store
 Thumbs.db
+
+kadry_patch*.zip
+kadry_patch*.md5

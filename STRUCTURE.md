@@ -24,7 +24,6 @@ _Обновлено: 19.11.2026. Этот файл — шпаргалка по �
 - `header.php`, `footer.php`, `head_end.php` — общий каркас страниц (подключаются include-ом; из подкаталогов — через `__DIR__ . '/../…'`).
 - `add_event.php` — API календаря 716 (POST, CSRF).
 - `ldap_employees.php`, `update_ldap_cache.php` — кэш сотрудников из LDAP.
-- `load_data.php` / `save_data.php`, `load_stickers.php` / `save_stickers.php` — мелкие API.
 
 ## Ассеты
 

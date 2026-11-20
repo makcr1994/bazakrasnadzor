@@ -457,7 +457,7 @@ if (
         $stmt->execute([$date_entered, $departure_date, $time, $duration, $employee_name, $organization, $address, $email]);
         
         $_SESSION['success_message'] = "Заявка успешно добавлена!";
-        header("Location: baza.php");
+        header("Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php");
         exit();
     }
 
@@ -479,7 +479,7 @@ if (
             'Неверный пароль. Изменения не сохранены.';
 
         header(
-            'Location: baza.php?edit=' .
+            'Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php?edit=' .
             urlencode((string)$edit_id)
         );
         exit;
@@ -493,7 +493,7 @@ if (
             'Автомобиль не выбран. Изменения не сохранены.';
 
         header(
-            'Location: baza.php?edit=' .
+            'Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php?edit=' .
             urlencode((string)$edit_id)
         );
         exit;
@@ -523,7 +523,7 @@ if (
             'Изменения не сохранены.';
 
         header(
-            'Location: baza.php?edit=' .
+            'Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php?edit=' .
             urlencode((string)$edit_id)
         );
         exit;
@@ -631,7 +631,7 @@ if (
     $_SESSION['success_message'] =
         'Изменения успешно сохранены!';
 
-    header('Location: baza.php');
+    header('Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php');
     exit;
 }
 // ---------------------------------
@@ -648,7 +648,7 @@ if (
         $_SESSION['error_message'] =
             'Неверный пароль. Заявка не удалена.';
 
-        header('Location: baza.php');
+        header('Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php');
         exit;
     }
 
@@ -664,7 +664,7 @@ if (
         $_SESSION['error_message'] =
             'Заявка не найдена. Удаление не выполнено.';
 
-        header('Location: baza.php');
+        header('Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php');
         exit;
     }
 
@@ -678,7 +678,7 @@ if (
     $_SESSION['success_message'] =
         'Заявка успешно удалена!';
 
-    header('Location: baza.php');
+    header('Location: /page/zhurnaly/zhurnaly-zayavok-na-transport.php');
     exit;
 }
 
@@ -1180,7 +1180,7 @@ if (isset($_GET['edit'])) {
     const currentParams = window.location.search;
     // убираем первый символ '?', если он есть, и добавляем через '&'
     const params = currentParams.startsWith('?') ? currentParams.substring(1) : currentParams;
-    window.location.href = `baza.php?edit=${id}${params ? '&' + params : ''}`;
+    window.location.href = `/page/zhurnaly/zhurnaly-zayavok-na-transport.php?edit=${id}${params ? '&' + params : ''}`;
 }
     function sortTable(column) {
     const url = new URL(window.location.href);
@@ -1203,7 +1203,7 @@ if (isset($_GET['edit'])) {
         deleteId = id;
         const modal = document.getElementById('deleteModal');
         modal.classList.add('active');
-        document.getElementById('deleteForm').action = `baza.php?delete=${id}`;
+        document.getElementById('deleteForm').action = `/page/zhurnaly/zhurnaly-zayavok-na-transport.php?delete=${id}`;
     }
     function closeDeleteModal() {
         document.getElementById('deleteModal').classList.remove('active');

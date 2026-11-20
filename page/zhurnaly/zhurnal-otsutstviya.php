@@ -69,7 +69,7 @@ try {
         
         $_SESSION['success'] = 'Запись успешно добавлена';
         // Перенаправление
-        header("Location: sotrudniki.php");
+        header("Location: /page/zhurnaly/zhurnal-otsutstviya.php");
         exit();
     }
 

@@ -1,7 +1,7 @@
 <?php
 session_start();
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../../auth.php';
+require_once __DIR__ . '/../../config.php';
 
 function getCachedEmployees() {
     $cacheFile = __DIR__ . '/cache/employees.cache';
@@ -37,7 +37,7 @@ try {
     use PHPMailer\PHPMailer\PHPMailer;
     use PHPMailer\PHPMailer\SMTP;
     use PHPMailer\PHPMailer\Exception;
-	require_once __DIR__ . '/lib/max_transport_client.php';
+	require_once __DIR__ . '/../../lib/max_transport_client.php';
 	
 define('EDIT_PASSWORD', edit_password());
 
@@ -54,9 +54,9 @@ function sendEditNotification($toEmail, $employeeName, $requestData) {
         return false;
     }
 
-    require_once __DIR__ . '/PHPMailer-master/src/Exception.php';
-    require_once __DIR__ . '/PHPMailer-master/src/PHPMailer.php';
-    require_once __DIR__ . '/PHPMailer-master/src/SMTP.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
 
     $mail = new PHPMailer(true);
     try {
@@ -110,9 +110,9 @@ function sendMaxActivationMail(
         return false;
     }
 
-    require_once __DIR__ . '/PHPMailer-master/src/Exception.php';
-    require_once __DIR__ . '/PHPMailer-master/src/PHPMailer.php';
-    require_once __DIR__ . '/PHPMailer-master/src/SMTP.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
+    require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
 
     $safeName = htmlspecialchars(
         $employeeName,
@@ -859,7 +859,7 @@ if (isset($_GET['edit'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Заявки на автотранспорт | База знаний</title>
-    <?php include 'head_end.php'; ?>
+    <?php include __DIR__ . '/../head_end.php'; ?>
     
     <style>
       #edit-card {
@@ -873,7 +873,7 @@ if (isset($_GET['edit'])) {
 <div class="glow-orb orb-1"></div>
 <div class="glow-orb orb-2"></div>
 
-<?php include 'header.php'; ?>
+<?php include __DIR__ . '/../header.php'; ?>
 
 <div class="transport-container">
     <div class="page-header">
@@ -884,7 +884,7 @@ if (isset($_GET['edit'])) {
 
     <!-- Кнопки управления -->
     <div class="btn-center">
-        <a href="baza.php" class="action-btn reset"><i class="fas fa-undo"></i> Сбросить фильтры</a>
+        <a href="zhurnaly-zayavok-na-transport.php" class="action-btn reset"><i class="fas fa-undo"></i> Сбросить фильтры</a>
         <button class="action-btn" onclick="toggleForm()"><i class="fas fa-plus"></i> Создать заявку</button>
     </div>
 
@@ -904,7 +904,7 @@ if (isset($_GET['edit'])) {
             <input type="date" id="date_to" value="<?= htmlspecialchars($_GET['date_to'] ?? '') ?>">
             <button onclick="applyDateRange()" class="filter-btn" style="cursor:pointer;">Применить</button>
             <?php if (isset($_GET['date_from']) || isset($_GET['date_to'])): ?>
-                <a href="baza.php" class="filter-btn" style="background:rgba(239,68,68,0.2); border-color:rgba(239,68,68,0.3); color:#ef4444;">Сбросить</a>
+                <a href="zhurnaly-zayavok-na-transport.php" class="filter-btn" style="background:rgba(239,68,68,0.2); border-color:rgba(239,68,68,0.3); color:#ef4444;">Сбросить</a>
             <?php endif; ?>
         </div>
     </div>
@@ -1008,7 +1008,7 @@ if (isset($_GET['edit'])) {
             Редактирование заявки #<?= htmlspecialchars($edit_request['id'] ?? '') ?>
         </h3>
         <?php if ($edit_mode && $edit_request): ?>
-            <form method="POST" action="baza.php?edit=<?= htmlspecialchars($edit_request['id']) ?>&<?= htmlspecialchars($_SERVER['QUERY_STRING']) ?>">
+            <form method="POST" action="zhurnaly-zayavok-na-transport.php?edit=<?= htmlspecialchars($edit_request['id']) ?>&<?= htmlspecialchars($_SERVER['QUERY_STRING']) ?>">
                 <input type="hidden" name="edit" value="<?= htmlspecialchars($edit_request['id']) ?>">
                 <div class="form-group">
                     <label>Пароль для редактирования:</label>
@@ -1146,7 +1146,7 @@ if (isset($_GET['edit'])) {
     </div>
 </div>
 
-<?php include 'footer.php'; ?>
+<?php include __DIR__ . '/../footer.php'; ?>
 
 <?php if (isset($_SESSION['success_message'])): ?>
       <div id="notification" class="notification">
@@ -1263,7 +1263,7 @@ if (isset($_GET['edit'])) {
             ) ?>
         );
 
-        const response = await fetch('baza.php', {
+        const response = await fetch('zhurnaly-zayavok-na-transport.php', {
             method: 'POST',
 
             headers: {

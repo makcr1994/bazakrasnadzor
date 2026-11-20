@@ -248,7 +248,7 @@ if ($pdo !== null) {
             </div>
 
             <div class="cards-grid" id="section-cards">
-                <a href="slide3.php" class="card">
+                <a href="page/zhurnaly/zhurnaly.php" class="card">
                     <div class="card-icon"><i class="fas fa-book"></i></div>
                     <h3>Журналы заявок</h3>
                     <p>ИТ, автотранспорт, журнал отсутствия</p>
@@ -342,7 +342,7 @@ if ($pdo !== null) {
                     'Я — эта кнопка. Если захотите пройти обзор ещё раз — просто нажмите меня.', 'bottom');
                 add('#logo', 'Домой — в один клик',
                     'Логотип всегда возвращает на главную страницу с любого раздела.', 'bottom');
-                add('a[href="slide3.php"].card', 'Журналы заявок',
+                add('a[href="page/zhurnaly/zhurnaly.php"].card', 'Журналы заявок',
                     'Заявки на <strong>автотранспорт</strong>, журнал <strong>отсутствия</strong> сотрудников, ' +
                     'бронь <strong>716 кабинета</strong> и заявки в ИТ-отдел.', 'bottom');
                 add('a[href="slide2.php"].card', 'Для новых сотрудников',

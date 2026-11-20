@@ -1,6 +1,6 @@
 <?php
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../../auth.php';
+require_once __DIR__ . '/../../config.php';
 $csrf = csrf_token();
 ?>
 <!DOCTYPE html>
@@ -9,7 +9,7 @@ $csrf = csrf_token();
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Календарь 716 кабинета | База знаний</title>
-    <?php include 'head_end.php'; ?>
+    <?php include __DIR__ . '/../head_end.php'; ?>
     <!-- FullCalendar CSS -->
     <link href='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css' rel='stylesheet' />
     <!-- jQuery -->
@@ -64,7 +64,7 @@ $csrf = csrf_token();
     <div class="glow-orb orb-1"></div>
     <div class="glow-orb orb-2"></div>
 
-    <?php include 'header.php'; ?>
+    <?php include __DIR__ . '/../header.php'; ?>
 
     <main>
         <div class="container">
@@ -82,7 +82,7 @@ $csrf = csrf_token();
         </div>
     </main>
 
-    <?php include 'footer.php'; ?>
+    <?php include __DIR__ . '/../footer.php'; ?>
 
     <!-- Modal -->
     <div class="overlay" id="eventModalOverlay"></div>

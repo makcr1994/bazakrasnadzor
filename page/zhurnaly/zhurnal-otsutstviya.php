@@ -1,10 +1,10 @@
 <?php
 
 session_start();
-require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/../../auth.php';
 
 // Константы подключения к базе данных
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../../config.php';
 // LDAP-параметры
 const LDAP_HOST = 'srv-dcwsus.krasnadzor.local';
 const LDAP_BASE_DN = 'OU=Krasnadzor,DC=krasnadzor,DC=local';
@@ -161,12 +161,12 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Журнал отсутствия | База знаний</title>
-    <?php include 'head_end.php'; ?>
+    <?php include __DIR__ . '/../head_end.php'; ?>
 </head>
 
 
 <body>
-  <?php include 'header.php'; ?>
+  <?php include __DIR__ . '/../header.php'; ?>
 
     <div class="noise"></div>
     <div class="glow-orb orb-1"></div>
@@ -182,7 +182,7 @@ try {
 
         <!-- Кнопки управления -->
         <div class="btn-center">
-            <a href="sotrudniki.php" class="action-btn reset"><i class="fas fa-undo"></i> Сбросить фильтры</a>
+            <a href="zhurnal-otsutstviya.php" class="action-btn reset"><i class="fas fa-undo"></i> Сбросить фильтры</a>
             <button class="action-btn" onclick="toggleForm()"><i class="fas fa-plus"></i> Создать заявку</button>
         </div>
 
@@ -344,7 +344,7 @@ try {
         </div>
     </div>
 
-    <?php include 'footer.php'; ?>
+    <?php include __DIR__ . '/../footer.php'; ?>
     
     <?php if (isset($_SESSION['success'])): ?>
           <div id="notification" class="notification">

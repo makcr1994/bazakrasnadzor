@@ -211,7 +211,9 @@
             renderMy();
             showTab(currentTab);
             toast('Год переключён: ' + y, 'ok');
-        }).catch(function () {});
+        }).catch(function (e) {
+            toast((e && e.message) ? e.message : 'Не удалось переключить год', 'error');
+        });
     }
     function showTab(name) {
         currentTab = name;
@@ -984,8 +986,8 @@
     });
 
     /* ---------- Админ ---------- */
-    function loadAdmin() {
-        api('admin_state').then(function (d) {
+    function loadAdmin(year) {
+        api('admin_state', { year: year || undefined }).then(function (d) {
             ADMIN = d;
             var yearsBar = $('#aYearsBar');
             if (!yearsBar) {
@@ -1003,7 +1005,14 @@
                     var y = parseInt(prompt('Год для планирования (например 2028):', ''), 10);
                     if (!y || y < 2026 || y > 2100) { toast('Некорректный год', 'error'); return; }
                     api('year_create', { year: y }).then(function (r) {
-                        if (r.ok) { toast('Год ' + y + ' создан: лимиты скопированы, дедлайны пустые, окно сбора закрыто', 'ok'); loadAdmin(); }
+                        if (r.ok) {
+                            toast('Год ' + y + ' создан: лимиты скопированы, дедлайны пустые, окно сбора закрыто', 'ok');
+                            loadState(YEAR).then(function () {
+                                renderMy();
+                                showTab(currentTab);
+                            });
+                            loadAdmin();
+                        }
                         else if (r.message) toast(r.message, 'error');
                     }).catch(function () {});
                 });
@@ -1045,6 +1054,12 @@
                 if (card) card.insertBefore(yearsBar, card.firstChild);
             }
             var asel2 = $('#aYearSel');
+            if (!asel2.dataset.bound) {
+                asel2.dataset.bound = '1';
+                asel2.addEventListener('change', function () {
+                    loadAdmin(parseInt(asel2.value, 10) || undefined);
+                });
+            }
             asel2.innerHTML = '';
             (d.years || []).forEach(function (yy) {
                 var o = document.createElement('option');
@@ -1054,6 +1069,15 @@
                 asel2.appendChild(o);
             });
             $('#aYear').value = d.settings.year;
+            var yrLbl = $('#aYearLabel');
+            if (!yrLbl) {
+                yrLbl = el('span', 'vac-hint', '');
+                yrLbl.id = 'aYearLabel';
+                var ayEl = $('#aYear');
+                ayEl.parentNode.appendChild(yrLbl);
+            }
+            yrLbl.textContent = (+d.settings.is_current === 1 ? 'актуальный год' : 'год ' + d.settings.year + ' (не актуальный)') +
+                ' · лимиты «Отдела кадров» правятся в выбранном выше году (селектор года в шапке)';
             $('#aLimit').value = d.settings.default_limit;
             $('#aCollect').value = d.settings.collect_deadline || '';
             $('#aSign').value = d.settings.sign_deadline || '';

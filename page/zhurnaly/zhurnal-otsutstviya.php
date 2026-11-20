@@ -18,14 +18,16 @@ error_reporting(E_ALL);
 
 // Получаем список сотрудников из LDAP c помощью кэша
 function getCachedEmployees() {
-    $cacheFile = __DIR__ . '/cache/employees.cache';
-    
-    // Если файл существует и содержит валидный массив – возвращаем его
-    if (file_exists($cacheFile)) {
-        $data = file_get_contents($cacheFile);
-        $employees = @unserialize($data);
-        if (is_array($employees) && count($employees) > 0) {
-            return $employees;
+    // Основной источник — общий кеш в корне (обновляется кроном ежедневно в 00:00).
+    $cacheFile = __DIR__ . '/../../cache/employees.cache';
+    // Резерв — старый локальный кеш, если общий недоступен.
+    $localCache = __DIR__ . '/cache/employees.cache';
+    foreach ([$cacheFile, $localCache] as $cachePath) {
+        if (file_exists($cachePath)) {
+            $employees = @unserialize((string)file_get_contents($cachePath));
+            if (is_array($employees) && count($employees) > 0) {
+                return $employees;
+            }
         }
     }
     

@@ -53,3 +53,20 @@ _Обновлено: 19.11.2026. Этот файл — шпаргалка по �
 ## Мусор (очищен 19.11)
 
 `baza.php.bak-20261023`, `index_new.php`, `INSTALL-TESTING.md`, `Снимок.PNG`, `vacation_patch1.zip` (архив патчей больше не хранится в репо).
+
+## Правило путей включения (важно!)
+Страница в каталоге глубиной N от корня подключает каркас (head_end.php,
+header.php, footer.php) и служебные (auth.php, config.php, lib/) через
+`include __DIR__ . str_repeat('/..', N) . '/file.php'`.
+Примеры:
+- index.php (N=0): `include __DIR__ . '/auth.php'`
+- /page/xxx.php (N=1): `include __DIR__ . '/../head_end.php'`
+- /page/zhurnaly/xxx.php (N=2): `include __DIR__ . '/../../head_end.php'`
+
+## Отладка
+- Ошибки PHP страниц портала пишутся в /var/log/apache2/mysite-error.log
+  (vhost имеет собственный ErrorLog), а НЕ в общий error.log.
+- При переносе страниц в подкаталоги проверять ВСЕ включения, а не только
+  ресурсы: `grep -n "include\|require" файл.php` и `ls` по каждому пути.
+- При curl-проверках с сервера не забывать: kinit с keytab может не пройти
+  (срок пароля сервисного принципала), отдачу смотреть через браузер.

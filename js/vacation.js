@@ -321,7 +321,7 @@
         renderMyCalendar();
     }
 
-    var NOTE14 = 'Перенос согласованного отпуска: заявление необходимо подать не позднее чем за 14 дней до начала отпуска, иначе оплата отпускных не будет произведена до его начала.';
+    var NOTE14 = 'Перенос согласованного отпуска: заявление необходимо подать не позднее чем за 14 дней до начала отпуска, иначе оплата отпускных не будет произведена до его начала';
     function renderIntervals() {
         var box = $('#vacIntervals');
         box.innerHTML = '';
@@ -1012,7 +1012,14 @@
                     var y = parseInt($('#aYearSel').value, 10);
                     if (!confirm('Сделать ' + y + ' год актуальным? Сотрудники увидят его календарь по умолчанию. Прошлый год останется доступен через переключатель года.')) return;
                     api('year_activate', { year: y }).then(function (r) {
-                        if (r.ok) { toast('Актуальный год: ' + y, 'ok'); loadAdmin(); }
+                        if (r.ok) {
+                            toast('Актуальный год: ' + y, 'ok');
+                            loadState(YEAR).then(function () {
+                                renderMy();
+                                showTab(currentTab);
+                            });
+                            loadAdmin();
+                        }
                         else if (r.message) toast(r.message, 'error');
                     }).catch(function () {});
                 });
@@ -1022,7 +1029,14 @@
                     var c = prompt('Сброс удалит ВСЕ заявки и интервалы за ' + y + ' год (лимиты и настройки останутся).\nДля подтверждения введите год:', '');
                     if (String(c).trim() !== String(y)) { toast('Год введён неверно — сброс отменён', 'error'); return; }
                     api('year_reset', { year: y, confirm: String(y) }).then(function (r) {
-                        if (r.ok) { toast('Распределение за ' + y + ' год сброшено, окно сбора открыто', 'ok'); loadAdmin(); }
+                        if (r.ok) {
+                            toast('Распределение за ' + y + ' год сброшено, окно сбора открыто', 'ok');
+                            loadState(YEAR).then(function () {
+                                renderMy();
+                                showTab(currentTab);
+                            });
+                            loadAdmin();
+                        }
                         else if (r.message) toast(r.message, 'error');
                     }).catch(function () {});
                 });
@@ -1476,7 +1490,8 @@
             wrap.style.marginTop = '6px';
             wrap.innerHTML = '<input type="checkbox" id="fUnpaid"><label for="fUnpaid">Отпуск без сохранения зарплаты</label>' +
                 '<span>дни не вычитаются из лимита; согласуют руководитель и отдел кадров</span>';
-            fb.parentNode.insertBefore(wrap, fb.nextSibling);
+            var bonusBlock = fb.closest('.vac-check') || fb.parentNode;
+            bonusBlock.parentNode.insertBefore(wrap, bonusBlock.nextSibling);
         }
         var et = $('#aEmployees thead tr');
         if (et) {

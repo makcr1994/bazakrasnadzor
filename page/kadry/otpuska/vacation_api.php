@@ -56,7 +56,7 @@ try {
     $employee = $repo->ensureEmployee($currentUser);
     $employeeId = (int)$employee['id'];
     $reqYear = (int)($payload['year'] ?? 0);
-    if ($reqYear > 0) {
+    if ($reqYear > 0 && $action !== 'year_create') {
         if (!$repo->yearExists($reqYear)) {
             vacation_response(400, ['ok' => false, 'message' => 'Год ' . $reqYear . ' не настроен.']);
         }

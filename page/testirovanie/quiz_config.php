@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../../config.php';
 
 // Два режима используют существующую БД Test и отдельные таблицы результатов.
 function quiz_database(): PDO

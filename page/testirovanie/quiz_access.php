@@ -3,7 +3,7 @@
 // Логин — это имя доменной учётной записи, та же величина, что и $currentLogin.
 // Сравнение — без учёта регистра.
 
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../../config.php';
 
 $quiz_admin_logins = [
     'макс',

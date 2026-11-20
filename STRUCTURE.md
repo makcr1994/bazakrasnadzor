@@ -12,7 +12,7 @@ _Обновлено: 19.11.2026. Этот файл — шпаргалка по �
   - **Техническое обслуживание (ИТ)** — внешний сервис: http://helptest.krasnadzor.ru/
 - **Кадровые вопросы** — `slide1.php` (в корне): инд. служебный спор, конфликт интересов, шаблоны кадровых заявлений (файлы в `files/`, схемы в `img/`).
 - **Для новых сотрудников** — `slide2.php` (в корне): вводные документы в `files/`.
-- **Тестирование (ИТ-аттестация)** — `testirovanie.php` → `tests.php` → `quiz_*.php`, результаты `results.php`. Конфиг — `quiz_config.php`.
+- **Тестирование (ИТ-аттестация)** — `page/testirovanie/` (бывший testirovanie.php): index.php (выбор теста), results.php (результаты, CSV-режим), quiz_api.php (API), quiz_access.php, quiz_config.php (конфиг), quiz_official_questions.php и quiz_practice_questions.php (банки вопросов). js/testing.js остаётся в корне (js/), подключается как /js/testing.js. Ссылка на результаты на странице — относительная (`results.php`), поэтому все quiz-файлы держим в одной папке.
 - **Обязательные требования (ФГИС РОТ)** — `excel.php`.
 - **Анонимные вопросы** — `announcements.php` (AI-поиск).
 - **Админ** — `admin.php`.
@@ -24,6 +24,7 @@ _Обновлено: 19.11.2026. Этот файл — шпаргалка по �
 - `header.php`, `footer.php`, `head_end.php` — общий каркас страниц (подключаются include-ом; из подкаталогов — через `__DIR__ . '/../…'`).
 - `add_event.php` — API календаря 716 (POST, CSRF).
 - `ldap_employees.php`, `update_ldap_cache.php` — кэш сотрудников из LDAP.
+- `load_data.php` / `save_data.php`, `load_stickers.php` / `save_stickers.php` — мелкие API.
 
 ## Ассеты
 

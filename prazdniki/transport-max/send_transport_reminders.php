@@ -6,7 +6,7 @@ date_default_timezone_set('Asia/Krasnoyarsk');
 
 require_once '/var/www/html/lib/max_transport_client.php';
 
-const DATABASE_CONFIG ='/var/www/html/transport-max/database.ini';
+const DATABASE_CONFIG ='/var/www/html/prazdniki/transport-max/database.ini';
 
 const LOCK_FILE =
     '/run/lock/transport-max-reminders.lock';

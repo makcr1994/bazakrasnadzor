@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-const MAX_TRANSPORT_CONFIG = '/var/www/html/transport-max/client.ini';
+const MAX_TRANSPORT_CONFIG = '/var/www/html/prazdniki/transport-max/client.ini';
 
 function maxTransportConfig(): array
 {

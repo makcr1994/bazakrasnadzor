@@ -19,8 +19,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' ||
 }
 
 require_once __DIR__ . '/../../auth.php';
-require_once __DIR__ . '/../../quiz_config.php';
-require_once __DIR__ . '/../../quiz_access.php';
+require_once __DIR__ . '/quiz_config.php';
+require_once __DIR__ . '/quiz_access.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     $secureCookie = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';

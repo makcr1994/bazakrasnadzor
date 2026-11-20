@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../../auth.php';
-require_once __DIR__ . '/../../quiz_config.php';
-require_once __DIR__ . '/../../quiz_access.php';
+require_once __DIR__ . '/quiz_config.php';
+require_once __DIR__ . '/quiz_access.php';
 
 $mode = ($_GET['mode'] ?? 'official') === 'practice' ? 'practice' : 'official';
 $table = quiz_modes()[$mode]['table'];

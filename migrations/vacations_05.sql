@@ -40,3 +40,9 @@ WHERE ve.personal_limit IS NOT NULL;
 UPDATE vacation_limit_history
 SET year = (SELECT mx FROM (SELECT MAX(year) AS mx FROM vacation_year_settings) t)
 WHERE year IS NULL;
+
+-- 03.12.2026: уникальный ключ учитывает is_unpaid —
+-- обычная заявка и заявка «без содержания» сосуществуют
+ALTER TABLE vacation_requests
+  DROP INDEX uq_employee_year,
+  ADD UNIQUE KEY uq_employee_year (employee_id, year, is_unpaid);

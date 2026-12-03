@@ -2,6 +2,7 @@
 session_start();
 require_once __DIR__ . '/../../auth.php';
 require_once __DIR__ . '/../../config.php';
+require_once __DIR__ . '/../../lib/site_settings.php';
 
 function getCachedEmployees() {
     // Основной источник — общий кеш в корне (обновляется кроном ежедневно в 00:00).
@@ -31,9 +32,9 @@ try {
         exit('Ошибка подключения к базе данных');
     }
 
-    // Значения SMTP_HOST/PORT/USER/MAIL_* теперь в config.php.
-    // Пароль SMTP берётся из переменной окружения SMTP_PASSWORD:
-    define('SMTP_PASS', smtp_password());
+    // Патч v42: SMTP-параметры читаются из «Настроек портала» (site_settings),
+    // а если там пусто — из config.php. Используются через $smtpCfg в функциях ниже.
+    define('SMTP_PASS', portal_smtp_config()['password']);
 
 // Используем пространство имён
     use PHPMailer\PHPMailer\PHPMailer;
@@ -41,7 +42,7 @@ try {
     use PHPMailer\PHPMailer\Exception;
 	require_once __DIR__ . '/../../lib/max_transport_client.php';
 	
-define('EDIT_PASSWORD', edit_password());
+define('EDIT_PASSWORD', portal_edit_password());
 
 // LDAP-параметры
 
@@ -60,17 +61,18 @@ function sendEditNotification($toEmail, $employeeName, $requestData) {
     require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
     require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
 
+    $smtpCfg = portal_smtp_config();
     $mail = new PHPMailer(true);
     try {
         $mail->isSMTP();
-        $mail->Host       = SMTP_HOST;
+        $mail->Host       = $smtpCfg['host'];
         $mail->SMTPAuth   = true;
-        $mail->Username   = SMTP_USER;
-        $mail->Password   = SMTP_PASS;
-        $mail->SMTPSecure = SMTP_SECURE;
-        $mail->Port       = SMTP_PORT;
+        $mail->Username   = $smtpCfg['user'];
+        $mail->Password   = $smtpCfg['password'];
+        $mail->SMTPSecure = $smtpCfg['secure'];
+        $mail->Port       = $smtpCfg['port'];
 
-        $mail->setFrom(MAIL_FROM, MAIL_FROM_NAME);
+        $mail->setFrom($smtpCfg['from'], $smtpCfg['from_name']);
         $mail->addAddress($toEmail, $employeeName);
 
         $mail->Subject = "Заявка на автотранспорт №{$requestData['id']} отредактирована";
@@ -128,19 +130,20 @@ function sendMaxActivationMail(
         'UTF-8'
     );
 
+    $smtpCfg = portal_smtp_config();
     $mail = new PHPMailer(true);
 
     try {
         $mail->isSMTP();
-        $mail->Host = SMTP_HOST;
+        $mail->Host = $smtpCfg['host'];
         $mail->SMTPAuth = true;
-        $mail->Username = SMTP_USER;
-        $mail->Password = SMTP_PASS;
-        $mail->SMTPSecure = SMTP_SECURE;
-        $mail->Port = SMTP_PORT;
+        $mail->Username = $smtpCfg['user'];
+        $mail->Password = $smtpCfg['password'];
+        $mail->SMTPSecure = $smtpCfg['secure'];
+        $mail->Port = $smtpCfg['port'];
 
         $mail->CharSet = 'UTF-8';
-        $mail->setFrom(MAIL_FROM, MAIL_FROM_NAME);
+        $mail->setFrom($smtpCfg['from'], $smtpCfg['from_name']);
         $mail->addAddress($toEmail, $employeeName);
 
         $mail->Subject =

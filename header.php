@@ -42,6 +42,12 @@ $isAdmin = is_admin();
                     <a href="/admin.php" class="admin-btn">
                         <i class="fas fa-cog"></i> Админ-панель
                     </a>
+                    <a href="/admin_auth.php" class="admin-btn">
+                        <i class="fas fa-key"></i> Авторизация
+                    </a>
+                    <a href="/admin_settings.php" class="admin-btn">
+                        <i class="fas fa-sliders-h"></i> Настройки
+                    </a>
                 <?php endif; ?>
             </div>
             

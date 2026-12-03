@@ -1257,6 +1257,47 @@
             }).catch(function (err) { toast(err && err.message ? err.message : 'Ошибка загрузки файла', 'error'); });
     });
 
+    /* ---------- загрузка из справочника doc-ack (v40) ---------- */
+    $('#aDirectoryBtn').addEventListener('click', function () {
+        var btn = this;
+        btn.disabled = true;
+        fetch('vacation_directory.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrf: CSRF }),
+        }).then(function (r) {
+            return r.text().then(function (t) {
+                var d;
+                try { d = JSON.parse(t); }
+                catch (e) {
+                    throw { message: 'Сервер вернул нестандартный ответ (HTTP ' + r.status + '). Подробности — в логах PHP (/var/log/apache2/error.log).' };
+                }
+                return d;
+            });
+        }).then(function (d) {
+            if (d.ok) {
+                var parts = [];
+                if (d.added) parts.push('добавлено новых: ' + d.added);
+                if (d.updated) parts.push('обновлено: ' + d.updated);
+                if (d.linked) parts.push('привязано по e-mail: ' + d.linked);
+                if (d.outside) parts.push('есть в отпусках, но нет в справочнике: ' + d.outside);
+                if (d.no_login) parts.push('в справочнике без логина: ' + d.no_login);
+                if (!parts.length) parts.push('изменений нет — список уже актуален');
+                toast('Справочник загружен: ' + parts.join(', '), 'ok');
+                if (d.warnings && d.warnings.length) {
+                    openModalText('Предупреждения', d.warnings.join('\n'));
+                }
+                loadAdmin();
+            } else {
+                toast(d.message || 'Ошибка загрузки справочника', 'error');
+            }
+        }).catch(function (err) {
+            toast(err && err.message ? err.message : 'Ошибка загрузки справочника', 'error');
+        }).then(function () {
+            btn.disabled = false;
+        });
+    });
+
     /* ---------- выгрузка/загрузка индивидуальных лимитов (v35) ---------- */
     function escapeHtml(s) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

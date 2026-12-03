@@ -4,6 +4,44 @@ declare(strict_types=1);
 
 const MAX_TRANSPORT_CONFIG = '/var/www/html/prazdniki/transport-max/client.ini';
 
+/**
+ * Значение из «Настроек портала» (site_settings) или резерв из client.ini.
+ * При недоступной БД скрипты (cron, сайт) продолжают работать по client.ini.
+ */
+function maxTransportSetting(string $key, string $fallback): string
+{
+    static $loaded = false;
+    static $settings = [];
+
+    if (!$loaded) {
+        $loaded = true;
+        try {
+            require_once __DIR__ . '/../config.php';
+            require_once __DIR__ . '/site_settings.php';
+            if (function_exists('site_settings_get')) {
+                foreach ([
+                    'max_base_url',
+                    'max_api_key',
+                    'max_employee_id_secret',
+                    'max_connect_timeout',
+                    'max_timeout'
+                ] as $settingKey) {
+                    $value = trim(
+                        (string)site_settings_get($settingKey, '')
+                    );
+                    if ($value !== '') {
+                        $settings[$settingKey] = $value;
+                    }
+                }
+            }
+        } catch (Throwable $error) {
+            error_log('[MAX transport] site_settings недоступны, использую client.ini');
+        }
+    }
+
+    return isset($settings[$key]) ? (string)$settings[$key] : $fallback;
+}
+
 function maxTransportConfig(): array
 {
     static $config = null;
@@ -37,8 +75,30 @@ function maxTransportConfig(): array
         }
     }
 
+    /* Настройки из админки («Настройки портала») перекрывают client.ini. */
+    foreach ([
+        'base_url'           => maxTransportSetting('max_base_url', ''),
+        'api_key'            => maxTransportSetting('max_api_key', ''),
+        'employee_id_secret' => maxTransportSetting('max_employee_id_secret', '')
+    ] as $overrideField => $overrideValue) {
+        if ($overrideValue !== '') {
+            $config[$overrideField] = $overrideValue;
+        }
+    }
+
+    $connectTimeout = maxTransportSetting('max_connect_timeout', '');
+    if (preg_match('/^\d+$/', $connectTimeout)) {
+        $config['connect_timeout'] = (int)$connectTimeout;
+    }
+
+    $requestTimeout = maxTransportSetting('max_timeout', '');
+    if (preg_match('/^\d+$/', $requestTimeout)) {
+        $config['timeout'] = (int)$requestTimeout;
+    }
+
     return $config;
 }
+
 
 function maxTransportLog(string $message): void
 {

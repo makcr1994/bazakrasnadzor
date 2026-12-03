@@ -217,7 +217,9 @@ $vacCsrf = csrf_token();
             <div class="vac-form" style="max-width:520px;align-items:center">
               <div class="vac-field"><label>Файл</label><input type="file" id="aUploadFile" accept=".xlsx,.csv"></div>
               <div class="vac-field" style="align-self:end"><button type="button" class="vac-btn" id="aUploadBtn">Загрузить</button></div>
+              <div class="vac-field" style="align-self:end"><button type="button" class="vac-btn" id="aDirectoryBtn">Загрузить из справочника</button></div>
             </div>
+            <p class="vac-hint">«Загрузить из справочника» берёт единый список из doc-ack (страница /admin_panel.php, база doc-akt): обновляет ФИО, e-mail и отдел существующих, добавляет новых. Должность, личный лимит и роли при этом не затрагиваются. Загрузка файлом остаётся как запасной вариант.</p>
             <div class="vac-table-wrap" style="margin-top:10px">
               <table class="vac-table" id="aEmployees">
                 <thead><tr><th>ФИО</th><th>Логин</th><th>Отдел</th><th>Начальник</th><th>Кадровик (ОК)</th></tr></thead>

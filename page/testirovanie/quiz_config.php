@@ -1,38 +1,38 @@
 <?php
 require_once __DIR__ . '/../../config.php';
+require_once __DIR__ . '/../../lib/site_settings.php';
 
 // Два режима используют существующую БД Test и отдельные таблицы результатов.
-function quiz_database(): PDO
-{
-    return db('test');
-}
-
+// Патч v42: время и число вопросов берутся из «Настроек портала» (админка).
+// Если настройка не задана — действуют значения ниже (как на сервере сейчас).
+// ВАЖНО: текст на странице Тестирования упоминает время и число вопросов —
+// при изменении параметров поправьте и текст на странице.
 function quiz_modes(): array
 {
     return [
-        // Время согласовано с текстом на странице testirovanie.php:
-        // «10 вопросов за 2 минут» и «25 вопросов за 5 минут».
-        // Если решите сократить время — поправьте и текст на странице.
         'official' => [
-            'count' => 10,
-            'seconds' => 120,
-            'bank' => __DIR__ . '/quiz_official_questions.php',
-            'table' => 'test_results',
+            'count'   => site_settings_int('quiz_count_official', 10),
+            'seconds' => site_settings_int('quiz_seconds_official', 600),
+            'bank'    => __DIR__ . '/quiz_official_questions.php',
+            'table'   => 'test_results',
         ],
         'practice' => [
-            'count' => 25,
-            'seconds' => 300,
-            'bank' => __DIR__ . '/quiz_practice_questions.php',
-            'table' => 'practice_test_results',
+            'count'   => site_settings_int('quiz_count_practice', 25),
+            'seconds' => site_settings_int('quiz_seconds_practice', 1500),
+            'bank'    => __DIR__ . '/quiz_practice_questions.php',
+            'table'   => 'practice_test_results',
         ],
     ];
 }
 
 function quiz_official_password_valid(string $password): bool
 {
-    // Хеш задаётся на сервере переменной QUIZ_OFFICIAL_PASSWORD_SHA256
-    // (см. config.php и INSTRUCTION.md). Пока не задан — действует прежний
-    // пароль раздела (123456). Обязательно смените его перед реальным тестированием.
-    $expected = quiz_expected_password_hash();
-    return hash_equals($expected, hash('sha256', $password));
+    // Пароль задаётся в админке («Настройки портала», поле «Пароль основного теста»).
+    // Хранится как SHA-256. Если в настройках пусто — действует прежний механизм:
+    // переменная окружения QUIZ_OFFICIAL_PASSWORD_SHA256, по умолчанию пароль 123456.
+    $hash = strtolower(trim(site_settings_get('quiz_official_password_hash', '')));
+    if ($hash === '') {
+        $hash = quiz_expected_password_hash();
+    }
+    return hash_equals($hash, hash('sha256', $password));
 }

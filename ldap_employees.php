@@ -2,8 +2,10 @@
 
 // LDAP-параметры
 require_once __DIR__ . '/config.php';
-    // LDAP-параметры из config.php (пароль — переменная окружения LDAP_PASSWORD)
-    $ldapCfg = ldap_config();
+require_once __DIR__ . '/lib/site_settings.php';
+    // Патч v42: LDAP-параметры из «Настроек портала» (админка),
+    // если там пусто — из config.php (пароль — переменная окружения LDAP_PASSWORD)
+    $ldapCfg = portal_ldap_config();
     define('LDAP_HOST', $ldapCfg['host']);
     define('LDAP_BASE_DN', $ldapCfg['base_dn']);
     define('LDAP_USER', $ldapCfg['user']);

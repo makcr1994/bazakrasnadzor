@@ -39,15 +39,18 @@ $isAdmin = is_admin();
             
             <div class="header-center">
                 <?php if ($isAdmin): ?>
-                    <a href="/admin.php" class="admin-btn">
+                <div class="admin-menu" id="adminMenu">
+                    <button type="button" class="admin-btn" id="adminMenuBtn" aria-haspopup="true" aria-expanded="false">
                         <i class="fas fa-cog"></i> Админ-панель
-                    </a>
-                    <a href="/admin_auth.php" class="admin-btn">
-                        <i class="fas fa-key"></i> Авторизация
-                    </a>
-                    <a href="/admin_settings.php" class="admin-btn">
-                        <i class="fas fa-sliders-h"></i> Настройки
-                    </a>
+                        <i class="fas fa-chevron-down" style="font-size:.7rem;margin-left:4px;"></i>
+                    </button>
+                    <div class="admin-menu-list">
+                        <a href="/admin.php"><i class="fas fa-bell"></i> Уведомления</a>
+                        <a href="/admin_journals.php"><i class="fas fa-broom"></i> Журналы</a>
+                        <a href="/admin_auth.php"><i class="fas fa-key"></i> Авторизация</a>
+                        <a href="/admin_settings.php"><i class="fas fa-sliders-h"></i> Настройки</a>
+                    </div>
+                </div>
                 <?php endif; ?>
             </div>
             
@@ -109,6 +112,58 @@ $isAdmin = is_admin();
         .tour-btn-text { display: none; }
         .tour-btn { padding: 8px 12px; }
     }
+    /* Выпадающее меню «Админ-панель» (патч v43) */
+    .admin-menu { position: relative; display: inline-block; }
+    .admin-menu .admin-btn { white-space: nowrap; }
+    .admin-menu-list {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 0;
+        min-width: 210px;
+        background: var(--card-bg, #ffffff);
+        color: var(--text-primary, #1c2733);
+        border: 1px solid var(--accent-border, #d7dee8);
+        border-radius: 12px;
+        box-shadow: 0 12px 30px rgba(20, 40, 70, .18);
+        padding: 6px;
+        display: none;
+        z-index: 1000;
+    }
+    .admin-menu:hover .admin-menu-list,
+    .admin-menu.open .admin-menu-list { display: block; }
+    .admin-menu-list a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        color: var(--text-primary, #1c2733);
+        text-decoration: none;
+        font-size: .9rem;
+        white-space: nowrap;
+    }
+    .admin-menu-list a:hover { background: var(--accent-bg, #eef2f8); }
 </style>
 
 <script src="/js/themes_change.js"> </script>
+
+<script>
+    // Выпадающее меню «Админ-панель»: клик открывает/закрывает, клик мимо — закрывает.
+    (function () {
+        var btn = document.getElementById('adminMenuBtn');
+        var menu = document.getElementById('adminMenu');
+        if (!btn || !menu) return;
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var open = menu.classList.toggle('open');
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        document.addEventListener('click', function (e) {
+            if (!menu.contains(e.target)) {
+                menu.classList.remove('open');
+                btn.setAttribute('aria-expanded', 'false');
+            }
+        });
+    })();
+</script>

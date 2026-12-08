@@ -46,3 +46,9 @@ WHERE year IS NULL;
 ALTER TABLE vacation_requests
   DROP INDEX uq_employee_year,
   ADD UNIQUE KEY uq_employee_year (employee_id, year, is_unpaid);
+-- 2026-12-08: ключ uq_employee_year учитывает is_unpaid (баг 1062 Duplicate '1-2027');
+-- на сервере ALTER применён вручную, здесь фиксируется для свежих установок
+ALTER TABLE vacation_intervals
+  DROP INDEX uq_employee_year,
+  ADD UNIQUE KEY uq_employee_year (employee_id, year, is_unpaid);
+

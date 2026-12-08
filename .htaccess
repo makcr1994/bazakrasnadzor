@@ -12,7 +12,7 @@ Options -Indexes
 </Files>
 
 # Служебные форматы: конфиги MAX, кэш LDAP, SQL-миграции, логи, снапшоты
-<FilesMatch "\.(ini|cache|sql|log|json|md|bak|old|swp)$">
+<FilesMatch "\.(ini|cache|sql|log|json|md|bak|old|swp|sh)$">
     Require all denied
 </FilesMatch>
 

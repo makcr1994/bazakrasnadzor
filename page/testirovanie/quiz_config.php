@@ -7,8 +7,9 @@ require_once __DIR__ . '/../../lib/site_settings.php';
 // Если настройка не задана — действуют значения ниже (как на сервере сейчас).
 // ВАЖНО: текст на странице Тестирования упоминает время и число вопросов —
 // при изменении параметров поправьте и текст на странице.
-// Патч v45: возвращены функции quiz_database() и quiz_expected_password_hash(),
-// потерянные при замене файла в v42 (quiz_api.php и results.php на них опираются).
+// Патч v45.1: возвращена quiz_database(), потерянная при замене файла в v42
+// (quiz_api.php и results.php на неё опираются).
+// quiz_expected_password_hash() НЕ дублируем — она уже объявлена в config.php.
 function quiz_modes(): array
 {
     return [
@@ -40,14 +41,7 @@ function quiz_official_password_valid(string $password): bool
     // переменная окружения QUIZ_OFFICIAL_PASSWORD_SHA256, по умолчанию пароль 123456.
     $hash = strtolower(trim(site_settings_get('quiz_official_password_hash', '')));
     if ($hash === '') {
-        $hash = quiz_expected_password_hash();
+        $hash = quiz_expected_password_hash(); // объявлена в config.php
     }
     return hash_equals($hash, hash('sha256', $password));
-}
-
-// Резервный источник пароля основного теста: переменная окружения или дефолт.
-function quiz_expected_password_hash(): string
-{
-    $envHash = strtolower(trim((string)getenv('QUIZ_OFFICIAL_PASSWORD_SHA256')));
-    return $envHash !== '' ? $envHash : hash('sha256', '123456');
 }

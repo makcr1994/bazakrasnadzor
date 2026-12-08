@@ -1,6 +1,15 @@
 #!/bin/bash
 # ============================================================
-# smoke_test.sh v1 — быстрая проверка здоровья портала baza1
+# smoke_test.sh v2 — быстрая проверка здоровья портала baza1
+#
+# Новое в v2 (08.12.2026):
+#   - раздел 4: ключевые функции PHP (db, quiz_*, site_settings_*)
+#     — ловит регрессии вида "Call to undefined function" сразу;
+#   - раздел 5: таблицы в базе Test (результаты тестирования,
+#     vacation-таблицы, site_settings, local_users, столбец user_login);
+#   - раздел 3: крон-проверка толерантна (SKIP вместо ложного FAIL,
+#     если crontab недоступен без sudo);
+#   - раздел 7: попытка достать лог ошибок через sudo -n.
 #
 # Запуск на сервере от пользователя makc:
 #   bash /var/www/html/scripts/smoke_test.sh
@@ -86,38 +95,136 @@ else
   skip "php CLI не найден — проверка баз пропущена"
 fi
 
-# ---------- 3. Крон ----------
+# ---------- 3. Крон (v44: напоминания об отпуске) ----------
 hr "3. Крон (v44: напоминания об отпуске)"
+CRON_HIT=""
 if command -v crontab >/dev/null 2>&1; then
   if crontab -l 2>/dev/null | grep -q "vacation_reminders.php"; then
-    ok "задача vacation_reminders.php есть в crontab"
+    CRON_HIT="own"
+  elif sudo -n crontab -l 2>/dev/null | grep -q "vacation_reminders.php"; then
+    CRON_HIT="root"
+  fi
+fi
+case "$CRON_HIT" in
+  own)  ok "vacation_reminders.php есть в crontab текущего пользователя" ;;
+  root) ok "vacation_reminders.php есть в root-crontab (через sudo -n)" ;;
+  *)    skip "vacation_reminders.php не виден в crontab без sudo — проверьте вручную: sudo crontab -l | grep vacation" ;;
+esac
+
+# ---------- 4. Ключевые функции PHP ----------
+hr "4. Ключевые функции (после патчей)"
+if command -v php >/dev/null 2>&1; then
+  # 4a. Функции из config.php и lib/ (безопасно грузить целиком)
+  PHP_OUT_F="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    require $root . "/config.php";
+    require_once $root . "/lib/site_settings.php";
+    foreach (array("db","site_settings_get","site_settings_int") as $f) {
+      if (function_exists($f)) { echo "PASS: функция $f на месте\n"; }
+      else { echo "FAIL: функция $f ОТСУТСТВУЕТ\n"; }
+    }
+  ' 2>/dev/null)"
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$line" in
+      PASS*) ok "$line" ;;
+      FAIL*) bad "$line" ;;
+      *)     skip "php: $line" ;;
+    esac
+  done <<< "$PHP_OUT_F"
+
+  # 4b. quiz_*: грузим отдельным запуском (фатал "Cannot redeclare" не ловится try/catch,
+  #     поэтому оцениваем по наличию LOAD_OK в выводе; stderr показываем в SKIP-строке)
+  PHP_OUT_Q="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    try {
+      require $root . "/page/testirovanie/quiz_config.php";
+      foreach (array("quiz_database","quiz_modes","quiz_official_password_valid",
+                     "quiz_expected_password_hash","quiz_is_admin","quiz_user_login") as $f) {
+        if (function_exists($f)) { echo "PASS: функция $f на месте\n"; }
+        else { echo "FAIL: функция $f ОТСУТСТВУЕТ\n"; }
+      }
+    } catch (Throwable $e) {
+      echo "FAIL: quiz_config не загрузился: " . $e->getMessage() . "\n";
+    }
+  ' 2>&1)"
+  if printf '%s' "$PHP_OUT_Q" | grep -q 'PASS: функция quiz_database на месте'; then
+    while IFS= read -r line; do
+      case "$line" in
+        PASS*) ok "${line#PASS: }" ;;
+        FAIL*) bad "${line#FAIL: }" ;;
+      esac
+    done <<< "$(printf '%s' "$PHP_OUT_Q" | grep -E '^(PASS|FAIL):')"
   else
-    bad "задачи vacation_reminders.php НЕТ в crontab текущего пользователя"
+    ERR1="$(printf '%s' "$PHP_OUT_Q" | grep -m1 -E 'Fatal|Parse|Warning|Error' || true)"
+    if [ -n "$ERR1" ]; then
+      bad "quiz_config.php не загружается: $ERR1"
+    else
+      bad "quiz_config.php не дал ожидаемого вывода (проверьте php -l)"
+    fi
   fi
 else
-  skip "crontab недоступен"
+  skip "php CLI не найден — проверка функций пропущена"
 fi
 
-# ---------- 4. Файлы и права ----------
-hr "4. Файлы и права"
+# ---------- 5. Таблицы в базе Test ----------
+hr "5. Таблицы и столбцы (база Test)"
+if command -v php >/dev/null 2>&1; then
+  PHP_OUT_T="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    require $root . "/config.php";
+    try {
+      $pdo = db("test");
+      foreach (array("test_results","practice_test_results","vacation_intervals",
+                     "vacation_reminder_log","site_settings","local_users") as $t) {
+        $st = $pdo->query("SHOW TABLES LIKE " . $pdo->quote($t));
+        if ($st && $st->fetchColumn()) { echo "PASS: таблица $t есть\n"; }
+        else { echo "FAIL: таблицы $t НЕТ\n"; }
+      }
+      foreach (array("test_results","practice_test_results") as $t) {
+        $st = $pdo->query("SHOW COLUMNS FROM `$t` LIKE 'user_login'");
+        if ($st && $st->fetchColumn()) { echo "PASS: $t.user_login есть\n"; }
+        else { echo "FAIL: в $t нет столбца user_login\n"; }
+      }
+    } catch (Throwable $e) {
+      echo "FAIL: проверка таблиц: " . $e->getMessage() . "\n";
+    }
+  ' 2>/dev/null)"
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$line" in
+      PASS*) ok "$line" ;;
+      FAIL*) bad "$line" ;;
+      *)     skip "php: $line" ;;
+    esac
+  done <<< "$PHP_OUT_T"
+else
+  skip "php CLI не найден — проверка таблиц пропущена"
+fi
+
+# ---------- 6. Файлы и права ----------
+hr "6. Файлы и права"
 if [ -d "$WEBROOT" ]; then ok "веб-каталог существует"; else bad "нет каталога $WEBROOT"; fi
 if [ -f "$WEBROOT/config.php" ]; then ok "config.php на месте"; else bad "config.php отсутствует"; fi
 if [ -f "$WEBROOT/auth.php" ]; then ok "auth.php на месте (v41)"; else bad "auth.php отсутствует (v41)"; fi
 if [ -f "$WEBROOT/cron/vacation_reminders.php" ]; then ok "cron/vacation_reminders.php на месте (v44)"; else bad "нет cron/vacation_reminders.php (v44)"; fi
+if [ -f "$WEBROOT/page/testirovanie/quiz_official_questions.php" ]; then ok "банк вопросов (основной) на месте"; else bad "нет page/testirovanie/quiz_official_questions.php"; fi
+if [ -f "$WEBROOT/page/testirovanie/quiz_practice_questions.php" ]; then ok "банк вопросов (пробный) на месте"; else bad "нет page/testirovanie/quiz_practice_questions.php"; fi
 if [ -f /var/www/doc-ack/admin_panel/check_users.php ]; then ok "doc-ack/admin_panel/check_users.php на месте"; else bad "нет /var/www/doc-ack/admin_panel/check_users.php (обязателен вне html)"; fi
 OWNER="$(stat -c '%U:%G' "$WEBROOT" 2>/dev/null || echo '?')"
 if [ "$OWNER" = "makc:makc" ]; then ok "владелец $WEBROOT = makc:makc"; else bad "владелец $WEBROOT = $OWNER (ожидался makc:makc)"; fi
 
-# ---------- 5. Свежие ошибки Apache ----------
-hr "5. Свежие ошибки Apache (последние 10 строк)"
+# ---------- 7. Свежие ошибки Apache ----------
+hr "7. Свежие ошибки Apache (последние 10 строк)"
+LOG_SHOW=""
 if [ -r "$ERRLOG" ]; then
-  LINES="$(tail -n 10 "$ERRLOG" 2>/dev/null || true)"
-  if [ -n "$LINES" ]; then
-    echo "$LINES"
-    skip "выше лог — разбор передаём Алисе"
-  else
-    ok "error-лог пуст"
-  fi
+  LOG_SHOW="$(tail -n 10 "$ERRLOG" 2>/dev/null || true)"
+elif sudo -n tail -n 10 "$ERRLOG" >/dev/null 2>&1; then
+  LOG_SHOW="$(sudo -n tail -n 10 "$ERRLOG" 2>/dev/null || true)"
+fi
+if [ -n "$LOG_SHOW" ]; then
+  echo "$LOG_SHOW"
+  skip "выше лог — разбор передаём Алисе"
 else
   skip "нет доступа к $ERRLOG (запустите скрипт с sudo)"
 fi

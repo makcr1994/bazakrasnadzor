@@ -7,6 +7,8 @@ require_once __DIR__ . '/../../lib/site_settings.php';
 // Если настройка не задана — действуют значения ниже (как на сервере сейчас).
 // ВАЖНО: текст на странице Тестирования упоминает время и число вопросов —
 // при изменении параметров поправьте и текст на странице.
+// Патч v45: возвращены функции quiz_database() и quiz_expected_password_hash(),
+// потерянные при замене файла в v42 (quiz_api.php и results.php на них опираются).
 function quiz_modes(): array
 {
     return [
@@ -25,6 +27,12 @@ function quiz_modes(): array
     ];
 }
 
+// Соединение с базой Test для хранения и чтения результатов тестирования.
+function quiz_database(): PDO
+{
+    return db('test');
+}
+
 function quiz_official_password_valid(string $password): bool
 {
     // Пароль задаётся в админке («Настройки портала», поле «Пароль основного теста»).
@@ -35,4 +43,11 @@ function quiz_official_password_valid(string $password): bool
         $hash = quiz_expected_password_hash();
     }
     return hash_equals($hash, hash('sha256', $password));
+}
+
+// Резервный источник пароля основного теста: переменная окружения или дефолт.
+function quiz_expected_password_hash(): string
+{
+    $envHash = strtolower(trim((string)getenv('QUIZ_OFFICIAL_PASSWORD_SHA256')));
+    return $envHash !== '' ? $envHash : hash('sha256', '123456');
 }

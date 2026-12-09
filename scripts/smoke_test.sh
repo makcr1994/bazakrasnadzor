@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# smoke_test.sh v2 — быстрая проверка здоровья портала baza1
+# smoke_test.sh v3 — быстрая проверка здоровья портала baza1 (v44+v46: выдача оборудования)
 #
 # Новое в v2 (08.12.2026):
 #   - раздел 4: ключевые функции PHP (db, quiz_*, site_settings_*)
@@ -61,6 +61,7 @@ check_page "/page/kadry/"
 check_page "/page/novym-sotrudnikam/"
 check_page "/page/testirovanie/"
 check_page "/page/zhurnaly/"
+check_page "/page/equipment/"
 
 # ---------- 2. Базы данных ----------
 hr "2. Базы данных"
@@ -71,7 +72,7 @@ if command -v php >/dev/null 2>&1; then
   PHP_OUT="$(php "${PHP_ARGS[@]}" '
     $root = getenv("WEBROOT") ?: "/var/www/html";
     require $root . "/config.php";
-    $bases = array("test","sotrudniki","admin_notification","excel_app","transport_requests");
+    $bases = array("test","sotrudniki","admin_notification","excel_app","transport_requests","equipment");
     foreach ($bases as $b) {
       try {
         if (function_exists("db")) { $pdo = db($b); }
@@ -93,6 +94,39 @@ if command -v php >/dev/null 2>&1; then
   done <<< "$PHP_OUT"
 else
   skip "php CLI не найден — проверка баз пропущена"
+fi
+
+hr "2.1. Таблицы базы equipment (v46)"
+if command -v php >/dev/null 2>&1; then
+  PHP_ARGS=(-r)
+  [ -f "$PHP_INI" ] && PHP_ARGS=(-c "$PHP_INI" -r)
+  PHP_OUT="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    require $root . "/config.php";
+    try {
+      $pdo = db("equipment");
+      $want = array("equipment_items","equipment_issues","equipment_edit_log","equipment_notify_log");
+      $have = array();
+      foreach ($pdo->query("SHOW TABLES") as $row) { $have[] = reset($row); }
+      foreach ($want as $t) {
+        if (in_array($t, $have)) { echo "PASS: таблица $t есть\n"; }
+        else { echo "FAIL: таблицы $t нет — примените migrations/equipment_01.sql\n"; }
+      }
+    } catch (Throwable $e) {
+      echo "SKIP: база equipment: " . $e->getMessage() . "\n";
+    }
+  ' 2>/dev/null)"
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$line" in
+      PASS*) ok "$line" ;;
+      FAIL*) bad "$line" ;;
+      SKIP*) skip "${line#SKIP: }" ;;
+      *)     skip "php: $line" ;;
+    esac
+  done <<< "$PHP_OUT"
+else
+  skip "php CLI не найден — проверка таблиц пропущена"
 fi
 
 # ---------- 3. Крон (v44: напоминания об отпуске) ----------
@@ -208,6 +242,19 @@ if [ -d "$WEBROOT" ]; then ok "веб-каталог существует"; else
 if [ -f "$WEBROOT/config.php" ]; then ok "config.php на месте"; else bad "config.php отсутствует"; fi
 if [ -f "$WEBROOT/auth.php" ]; then ok "auth.php на месте (v41)"; else bad "auth.php отсутствует (v41)"; fi
 if [ -f "$WEBROOT/cron/vacation_reminders.php" ]; then ok "cron/vacation_reminders.php на месте (v44)"; else bad "нет cron/vacation_reminders.php (v44)"; fi
+for f in page/equipment/index.php page/equipment/api.php page/equipment/export.php lib/equipment.php css/equipment.css js/equipment.js; do
+  if [ -f "$WEBROOT/$f" ]; then ok "$f на месте (v46)"; else bad "нет $WEBROOT/$f (v46)"; fi
+done
+if grep -q "page/equipment" "$WEBROOT/index.php" 2>/dev/null; then
+  ok "карточка «Выдача оборудования» есть на главной (v46)"
+else
+  bad "на главной НЕТ карточки «Выдача оборудования» (v46)"
+fi
+if grep -q "page/equipment/index.php" "$WEBROOT/header.php" 2>/dev/null; then
+  ok "пункт меню «Выдача оборудования» есть в header.php (v46)"
+else
+  bad "в header.php НЕТ пункта «Выдача оборудования» (v46)"
+fi
 if [ -f "$WEBROOT/page/testirovanie/quiz_official_questions.php" ]; then ok "банк вопросов (основной) на месте"; else bad "нет page/testirovanie/quiz_official_questions.php"; fi
 if [ -f "$WEBROOT/page/testirovanie/quiz_practice_questions.php" ]; then ok "банк вопросов (пробный) на месте"; else bad "нет page/testirovanie/quiz_practice_questions.php"; fi
 if [ -f /var/www/doc-ack/admin_panel/check_users.php ]; then ok "doc-ack/admin_panel/check_users.php на месте"; else bad "нет /var/www/doc-ack/admin_panel/check_users.php (обязателен вне html)"; fi

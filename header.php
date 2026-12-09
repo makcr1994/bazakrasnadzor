@@ -49,6 +49,7 @@ $isAdmin = is_admin();
                         <a href="/admin_journals.php"><i class="fas fa-broom"></i> Журналы</a>
                         <a href="/admin_auth.php"><i class="fas fa-key"></i> Авторизация</a>
                         <a href="/admin_settings.php"><i class="fas fa-sliders-h"></i> Настройки</a>
+                        <a href="/page/equipment/index.php"><i class="fas fa-box-open"></i> Выдача оборудования</a>
                     </div>
                 </div>
                 <?php endif; ?>

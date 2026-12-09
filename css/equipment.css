@@ -1,0 +1,191 @@
+/* ===== Раздел «Выдача оборудования» (патч v46) =====
+   Использует переменные темы сайта (css/style_new.css).
+   Внешних зависимостей нет: иконки — FontAwesome из шапки, шрифт — сайта. */
+
+.eq-tabs {
+    display: flex; gap: 10px; flex-wrap: wrap;
+    margin: 18px 0 22px; justify-content: center;
+}
+.eq-tab {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 999px;
+    border: 1px solid var(--accent-border);
+    background: var(--bg-card);
+    color: var(--text-light); cursor: pointer; font: inherit; font-size: .95rem;
+    transition: background .2s ease, border-color .2s ease;
+}
+.eq-tab:hover { background: var(--bg-hover); }
+.eq-tab.is-active {
+    background: var(--accent-bg);
+    border-color: var(--accent-border-hover);
+    color: var(--accent-light); font-weight: 600;
+}
+.eq-tab .eq-tab-badge {
+    background: var(--color-error); color: #fff; font-size: .75rem;
+    border-radius: 999px; padding: 1px 7px; font-weight: 700;
+}
+
+.eq-view { display: none; }
+.eq-view.is-active { display: block; }
+
+.eq-card {
+    background: var(--bg-card); border: 1px solid var(--border-card);
+    border-radius: 16px; padding: 18px; margin-bottom: 18px;
+}
+.eq-card h3 { margin-bottom: 12px; color: var(--text-white); font-size: 1.05rem; }
+.eq-card h3 .eq-hint { color: var(--text-muted); font-weight: 400; font-size: .85rem; margin-left: 6px; }
+.eq-hint { color: var(--text-muted); font-size: .85rem; }
+.eq-note { color: var(--text-muted); }
+
+/* ---------- баннер ---------- */
+.eq-banner {
+    background: var(--accent-bg); border: 1px solid var(--accent-border);
+    border-radius: 14px; padding: 16px 18px; margin-bottom: 18px;
+}
+.eq-banner-title { color: var(--accent-light); font-weight: 700; font-size: 1.05rem; }
+.eq-banner-sub { color: var(--text-light); font-size: .9rem; margin-top: 4px; }
+.eq-banner-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+
+/* ---------- строки списков ---------- */
+.eq-row {
+    display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px; border-radius: 10px;
+}
+.eq-row:hover { background: var(--bg-hover); }
+.eq-row + .eq-row { border-top: 1px solid var(--border-subtle); }
+.eq-row-main { flex: 1 1 260px; color: var(--text-body); font-weight: 600; min-width: 0; }
+.eq-row-sub { color: var(--text-muted); font-size: .85rem; width: 100%; margin-top: 2px; }
+.eq-row-status { margin-left: auto; }
+.eq-row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- капсулы статусов ---------- */
+.eq-badge {
+    display: inline-block; padding: 2px 10px; border-radius: 999px;
+    font-size: .78rem; font-weight: 700; white-space: nowrap;
+}
+.eq-b-pending   { background: rgba(255, 193, 7, .16); color: #ffd44d; border: 1px solid rgba(255, 193, 7, .4); }
+.eq-b-confirmed { background: rgba(76, 175, 80, .16); color: #8bd98d; border: 1px solid rgba(76, 175, 80, .4); }
+.eq-b-rejected  { background: var(--color-error); color: #fff; }
+.eq-b-returned  { background: var(--bg-input); color: var(--text-muted); border: 1px solid var(--border-subtle); }
+.eq-b-stock     { background: var(--bg-input); color: var(--text-light); border: 1px solid var(--border-subtle); }
+
+/* ---------- кнопки и форма ---------- */
+.eq-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border-subtle);
+    background: var(--bg-input); color: var(--text-light); cursor: pointer;
+    font: inherit; font-size: .9rem; text-decoration: none;
+    transition: background .15s ease, border-color .15s ease;
+}
+.eq-btn:hover { background: var(--bg-hover); border-color: var(--accent-border); }
+.eq-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.eq-btn-primary:hover { filter: brightness(1.1); }
+.eq-btn-danger { border-color: rgba(229, 83, 83, .5); color: var(--color-error); }
+.eq-btn-danger:hover { background: rgba(229, 83, 83, .12); }
+.eq-btn-sm { padding: 4px 10px; font-size: .82rem; border-radius: 8px; }
+.eq-btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+.eq-form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px; margin-bottom: 14px;
+}
+.eq-form-grid label {
+    display: flex; flex-direction: column; gap: 6px;
+    color: var(--text-light); font-size: .88rem;
+}
+.eq-input, .eq-form-grid select, .eq-form-grid input {
+    background: var(--bg-input); border: 1px solid var(--border-subtle);
+    border-radius: 10px; color: var(--text-white);
+    padding: 9px 12px; font: inherit; font-size: .92rem; width: 100%;
+    box-sizing: border-box;
+}
+.eq-input:focus, .eq-form-grid select:focus, .eq-form-grid input:focus {
+    outline: none; border-color: var(--accent-border-hover);
+}
+.eq-form-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+.eq-toolbar {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;
+}
+.eq-toolbar select, .eq-search {
+    background: var(--bg-input); border: 1px solid var(--border-subtle);
+    border-radius: 10px; color: var(--text-white);
+    padding: 8px 12px; font: inherit; font-size: .9rem;
+}
+.eq-search { min-width: 260px; flex: 1 1 260px; }
+.eq-search:focus, .eq-toolbar select:focus { outline: none; border-color: var(--accent-border-hover); }
+
+/* ---------- inline-форма добавления ---------- */
+.eq-add-form {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    background: var(--bg-hover); border: 1px dashed var(--accent-border);
+    border-radius: 12px; padding: 12px; margin-bottom: 14px;
+}
+.eq-add-form .eq-input { flex: 1 1 180px; width: auto; }
+
+/* ---------- таблицы ---------- */
+.eq-table-wrap { overflow-x: auto; }
+.eq-table {
+    width: 100%; border-collapse: collapse; font-size: .9rem;
+}
+.eq-table th {
+    text-align: left; color: var(--text-muted); font-weight: 600;
+    padding: 8px 10px; border-bottom: 1px solid var(--border-card);
+    white-space: nowrap;
+}
+.eq-table td {
+    padding: 9px 10px; border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-body); vertical-align: top;
+}
+.eq-table tr:hover td { background: var(--bg-hover); }
+.eq-cell-status .eq-cell-holder { color: var(--text-muted); font-size: .8rem; margin-top: 3px; }
+.eq-cell-actions { white-space: nowrap; }
+.eq-cell-actions .eq-btn + .eq-btn { margin-left: 6px; margin-top: 4px; }
+.eq-input-cell { min-width: 110px; padding: 5px 8px; font-size: .85rem; }
+
+.eq-empty { color: var(--text-muted); padding: 14px 6px; font-size: .92rem; }
+.eq-more { text-align: center; margin-top: 12px; }
+
+/* ---------- сводка склада ---------- */
+.eq-cat-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+}
+.eq-cat {
+    background: var(--bg-hover); border: 1px solid var(--border-subtle);
+    border-radius: 12px; padding: 12px 14px;
+}
+.eq-cat-name { color: var(--text-white); font-weight: 700; margin-bottom: 4px; }
+.eq-cat-nums { color: var(--text-muted); font-size: .82rem; margin-bottom: 8px; }
+.eq-cat-bar {
+    height: 8px; border-radius: 999px; background: var(--bg-input);
+    border: 1px solid var(--border-subtle); overflow: hidden;
+}
+.eq-cat-fill {
+    height: 100%; background: var(--accent); border-radius: 999px;
+    transition: width .4s ease;
+}
+.eq-cat-fill-warn { background: #ffb020; }
+.eq-cat-fill-hot  { background: var(--color-error); }
+.eq-cat-pct { color: var(--text-light); font-size: .8rem; margin-top: 6px; }
+
+/* ---------- inline-форма отклонения ---------- */
+.eq-reject-form {
+    display: flex; gap: 8px; flex-wrap: wrap; width: 100%;
+    margin-top: 8px;
+}
+.eq-reject-form .eq-input { flex: 1 1 200px; width: auto; }
+
+/* ---------- тосты ---------- */
+.eq-toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 1000;
+    background: var(--bg-card); color: var(--text-white);
+    border: 1px solid var(--border-card); border-left: 4px solid var(--accent);
+    border-radius: 12px; padding: 12px 18px; max-width: 420px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .35); font-size: .9rem;
+}
+.eq-toast-error { border-left-color: var(--color-error); }
+
+@media (max-width: 720px) {
+    .eq-row-status { margin-left: 0; width: 100%; }
+}

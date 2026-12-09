@@ -9,6 +9,7 @@
     var C_OFFSET = 0;             // справочник: сколько строк уже показано
     var C_Q = '';
     var C_STATUS = '';
+    var C_CAT = '';                 // выбранная категория (клик по карточке склада)
     var J_STATUS = '';
 
     /* ---------- утилиты ---------- */
@@ -81,7 +82,10 @@
     }
     var EQ_ICONS = {
         'монитор': '🖥️', 'клавиатура': '⌨️', 'мышь': '🖱️',
-        'системный блок': '💻', 'гарнитура': '🎧', 'ноутбук': '💼'
+        'системный блок': '💻', 'гарнитура': '🎧', 'ноутбук': '💼',
+        'печатные устройства': '🖨️', 'мфу': '🖨️', 'принтер': '🖨️', 'факс': '🖨️',
+        'планшет': '📱', 'сканер': '📄', 'шредер': '🗑️',
+        'моноблок': '📺', 'телефон': '☎️', 'прочее': '📦'
     };
     function eqIcon(cat) {
         var key = String(cat || '').toLowerCase().trim();
@@ -278,7 +282,7 @@
 
     function refreshStock(reset) {
         if (reset) C_OFFSET = 0;
-        api('catalog', { offset: C_OFFSET, q: C_Q, status: C_STATUS }).then(function (r) {
+        api('catalog', { offset: C_OFFSET, q: C_Q, status: C_STATUS, category: C_CAT }).then(function (r) {
             var tb = $('#eq-catalog-table tbody');
             if (reset) tb.innerHTML = '';
             r.rows.forEach(function (it) {
@@ -505,7 +509,8 @@
         if (s) {
             s.href = '/page/equipment/export.php?type=catalog'
                 + (C_Q ? '&q=' + encodeURIComponent(C_Q) : '')
-                + (C_STATUS ? '&status=' + encodeURIComponent(C_STATUS) : '');
+                + (C_STATUS ? '&status=' + encodeURIComponent(C_STATUS) : '')
+                + (C_CAT ? '&category=' + encodeURIComponent(C_CAT) : '');
         }
     }
 
@@ -612,8 +617,20 @@
     function renderStockSummary() {
         var box = $('#eq-categories');
         box.innerHTML = '';
+        /* если выбранная категория исчезла из справочника — снимаем фильтр */
+        if (C_CAT && !(S.categories || []).some(function (c) { return c.category === C_CAT; })) {
+            C_CAT = '';
+        }
         (S.categories || []).forEach(function (c) {
             var card = el('div', 'eq-cat');
+            if (c.category === C_CAT) { card.classList.add('is-active'); }
+            card.title = 'Показать в справочнике ниже только «' + c.category + '» (повторный клик — отменить)';
+            card.addEventListener('click', function () {
+                C_CAT = (C_CAT === c.category) ? '' : c.category;
+                renderStockSummary();
+                updateCatHint();
+                refreshStock(true);
+            });
             var head = el('div', 'eq-cat-head');
             head.appendChild(el('div', 'eq-cat-name', eqIcon(c.category) + ' ' + c.category));
             head.appendChild(el('div', 'eq-cat-big', c.total + ' шт.'));
@@ -634,6 +651,25 @@
         if (!(S.categories || []).length) {
             box.appendChild(emptyBox('Справочник пуст. Добавьте оборудование кнопкой ниже.'));
         }
+        updateCatHint();
+    }
+
+    /* подсказка над таблицей: какая категория выбрана */
+    function updateCatHint() {
+        var hint = $('#eq-cat-filter-hint');
+        if (!hint) return;
+        hint.innerHTML = '';
+        if (!C_CAT) { hint.hidden = true; return; }
+        hint.hidden = false;
+        hint.appendChild(document.createTextNode('Показана категория: ' + C_CAT + ' '));
+        var reset = el('button', 'eq-btn eq-btn-sm', 'Сбросить');
+        reset.type = 'button';
+        reset.addEventListener('click', function () {
+            C_CAT = '';
+            renderStockSummary();
+            refreshStock(true);
+        });
+        hint.appendChild(reset);
     }
 
     function bindStock() {

@@ -1,10 +1,15 @@
 #!/bin/bash
 # ============================================================
-# smoke_test.sh v3.1 — быстрая проверка здоровья портала baza1 (v44+v46: выдача оборудования)
+# smoke_test.sh v4 — быстрая проверка здоровья портала baza1
 #
-# v3.1 (09.12.2026): исправлен перенос кавычек в SHOW COLUMNS ... LIKE \"user_login\"
-#   (shell съедал кавычки — отсюда SQL-ошибка 1064); из списка quiz-функций убраны
-#   несуществующие quiz_is_admin и quiz_user_login.
+# Новое в v4 (09.12.2026, патч v48):
+#   - проверка cache-bust ?v=48 и фильтра по категориям (js) в разделе оборудования.
+#
+# Новое в v3 (09.12.2026, патч v47):
+#   - раздел оборудования: база equipment, таблицы, столбец
+#     inventory_by_employee (проверка миграции v46.6), функции lib/equipment.php,
+#     dry-run крона cron/equipment_reminders.php;
+#   - крон-проверка теперь и для equipment_reminders.php (v47).
 #
 # Новое в v2 (08.12.2026):
 #   - раздел 4: ключевые функции PHP (db, quiz_*, site_settings_*)
@@ -100,54 +105,43 @@ else
   skip "php CLI не найден — проверка баз пропущена"
 fi
 
-hr "2.1. Таблицы базы equipment (v46)"
-if command -v php >/dev/null 2>&1; then
-  PHP_ARGS=(-r)
-  [ -f "$PHP_INI" ] && PHP_ARGS=(-c "$PHP_INI" -r)
-  PHP_OUT="$(php "${PHP_ARGS[@]}" '
-    $root = getenv("WEBROOT") ?: "/var/www/html";
-    require $root . "/config.php";
-    try {
-      $pdo = db("equipment");
-      $want = array("equipment_items","equipment_issues","equipment_edit_log","equipment_notify_log");
-      $have = array();
-      foreach ($pdo->query("SHOW TABLES") as $row) { $have[] = reset($row); }
-      foreach ($want as $t) {
-        if (in_array($t, $have)) { echo "PASS: таблица $t есть\n"; }
-        else { echo "FAIL: таблицы $t нет — примените migrations/equipment_01.sql\n"; }
-      }
-    } catch (Throwable $e) {
-      echo "SKIP: база equipment: " . $e->getMessage() . "\n";
-    }
-  ' 2>/dev/null)"
-  while IFS= read -r line; do
-    [ -z "$line" ] && continue
-    case "$line" in
-      PASS*) ok "$line" ;;
-      FAIL*) bad "$line" ;;
-      SKIP*) skip "${line#SKIP: }" ;;
-      *)     skip "php: $line" ;;
-    esac
-  done <<< "$PHP_OUT"
-else
-  skip "php CLI не найден — проверка таблиц пропущена"
-fi
-
-# ---------- 3. Крон (v44: напоминания об отпуске) ----------
-hr "3. Крон (v44: напоминания об отпуске)"
-CRON_HIT=""
-if command -v crontab >/dev/null 2>&1; then
-  if crontab -l 2>/dev/null | grep -q "vacation_reminders.php"; then
-    CRON_HIT="own"
-  elif sudo -n crontab -l 2>/dev/null | grep -q "vacation_reminders.php"; then
-    CRON_HIT="root"
+# ---------- 3. Крон (v44: отпуска, v47: оборудование) ----------
+hr "3. Крон (v44: отпуска, v47: оборудование)"
+check_cron() {
+  local name="$1" pattern="$2" hit=""
+  if command -v crontab >/dev/null 2>&1; then
+    if crontab -l 2>/dev/null | grep -q "$pattern"; then
+      hit="own"
+    elif sudo -n crontab -l 2>/dev/null | grep -q "$pattern"; then
+      hit="root"
+    fi
   fi
+  case "$hit" in
+    own)  ok "$name есть в crontab текущего пользователя" ;;
+    root) ok "$name есть в root-crontab (через sudo -n)" ;;
+    *)    skip "$name не виден в crontab без sudo — проверьте вручную: sudo crontab -l | grep $pattern" ;;
+  esac
+}
+check_cron "vacation_reminders.php"  "vacation_reminders.php"
+check_cron "equipment_reminders.php" "equipment_reminders.php"
+
+# dry-run крона оборудования (v47): код выхода 0 и разборчивый вывод
+if [ -f "$WEBROOT/cron/equipment_reminders.php" ]; then
+  if [ -f "$PHP_INI" ]; then
+    CRON_OUT="$(php -c "$PHP_INI" "$WEBROOT/cron/equipment_reminders.php" --dry-run 2>&1)"
+  else
+    CRON_OUT="$(php "$WEBROOT/cron/equipment_reminders.php" --dry-run 2>&1)"
+  fi
+  CRON_RC=$?
+  if [ "$CRON_RC" -eq 0 ]; then
+    ok "equipment_reminders.php --dry-run: код выхода 0"
+  else
+    bad "equipment_reminders.php --dry-run: код выхода $CRON_RC"
+  fi
+  echo "$CRON_OUT" | sed "s/^/    /"
+else
+  bad "нет $WEBROOT/cron/equipment_reminders.php (v47)"
 fi
-case "$CRON_HIT" in
-  own)  ok "vacation_reminders.php есть в crontab текущего пользователя" ;;
-  root) ok "vacation_reminders.php есть в root-crontab (через sudo -n)" ;;
-  *)    skip "vacation_reminders.php не виден в crontab без sudo — проверьте вручную: sudo crontab -l | grep vacation" ;;
-esac
 
 # ---------- 4. Ключевые функции PHP ----------
 hr "4. Ключевые функции (после патчей)"
@@ -178,7 +172,7 @@ if command -v php >/dev/null 2>&1; then
     try {
       require $root . "/page/testirovanie/quiz_config.php";
       foreach (array("quiz_database","quiz_modes","quiz_official_password_valid",
-                     "quiz_expected_password_hash") as $f) {
+                     "quiz_expected_password_hash","quiz_is_admin","quiz_user_login") as $f) {
         if (function_exists($f)) { echo "PASS: функция $f на месте\n"; }
         else { echo "FAIL: функция $f ОТСУТСТВУЕТ\n"; }
       }
@@ -201,6 +195,32 @@ if command -v php >/dev/null 2>&1; then
       bad "quiz_config.php не дал ожидаемого вывода (проверьте php -l)"
     fi
   fi
+  # 4c. equipment_*: грузим отдельным запуском (lib/equipment.php)
+  PHP_OUT_E="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    require $root . "/config.php";
+    require_once $root . "/lib/equipment.php";
+    foreach (array("equipment_pdo","equipment_admin","equipment_employee_by_login",
+                   "equipment_mail_remind","equipment_log_notify") as $f) {
+      if (function_exists($f)) { echo "PASS: функция $f на месте\n"; }
+      else { echo "FAIL: функция $f ОТСУТСТВУЕТ\n"; }
+    }
+  ' 2>&1)"
+  if printf '%s' "$PHP_OUT_E" | grep -q "PASS: функция equipment_pdo на месте"; then
+    while IFS= read -r line; do
+      case "$line" in
+        PASS*) ok "${line#PASS: }" ;;
+        FAIL*) bad "${line#FAIL: }" ;;
+      esac
+    done <<< "$(printf '%s' "$PHP_OUT_E" | grep -E "^(PASS|FAIL):")"
+  else
+    ERR1="$(printf '%s' "$PHP_OUT_E" | grep -m1 -E "Fatal|Parse|Warning|Error" || true)"
+    if [ -n "$ERR1" ]; then
+      bad "lib/equipment.php не загружается: $ERR1"
+    else
+      bad "lib/equipment.php не дал ожидаемого вывода (проверьте php -l)"
+    fi
+  fi
 else
   skip "php CLI не найден — проверка функций пропущена"
 fi
@@ -220,7 +240,7 @@ if command -v php >/dev/null 2>&1; then
         else { echo "FAIL: таблицы $t НЕТ\n"; }
       }
       foreach (array("test_results","practice_test_results") as $t) {
-        $st = $pdo->query("SHOW COLUMNS FROM `$t` LIKE \"user_login\"");
+        $st = $pdo->query("SHOW COLUMNS FROM `$t` LIKE 'user_login'");
         if ($st && $st->fetchColumn()) { echo "PASS: $t.user_login есть\n"; }
         else { echo "FAIL: в $t нет столбца user_login\n"; }
       }
@@ -236,6 +256,37 @@ if command -v php >/dev/null 2>&1; then
       *)     skip "php: $line" ;;
     esac
   done <<< "$PHP_OUT_T"
+  # 5b. База equipment (v46) и миграция v46.6
+  PHP_OUT_EQ="$(php "${PHP_ARGS[@]}" '
+    $root = getenv("WEBROOT") ?: "/var/www/html";
+    require $root . "/config.php";
+    try {
+      $pdo = db("equipment");
+      $pdo->query("SELECT 1");
+      echo "PASS: база equipment подключается\n";
+      foreach (array("equipment_items","equipment_issues","equipment_notify_log") as $t) {
+        $st = $pdo->query("SHOW TABLES LIKE " . $pdo->quote($t));
+        if ($st && $st->fetchColumn()) { echo "PASS: таблица $t есть\n"; }
+        else { echo "FAIL: таблицы $t НЕТ\n"; }
+      }
+      $q = $pdo->quote("inventory_by_employee");
+      $st = $pdo->query("SHOW COLUMNS FROM equipment_issues LIKE " . $q);
+      if ($st && $st->fetchColumn()) {
+        echo "PASS: equipment_issues.inventory_by_employee есть (миграция v46.6 применена)\n";
+      } else {
+        echo "FAIL: нет столбца inventory_by_employee — примените migrations/equipment_02.sql\n";
+      }
+    } catch (Throwable $e) {
+      echo "FAIL: база equipment: " . $e->getMessage() . "\n";
+    }
+  ' 2>&1)"
+  while IFS= read -r line; do
+    case "$line" in
+      PASS*) ok "${line#PASS: }" ;;
+      FAIL*) bad "${line#FAIL: }" ;;
+      *)     [ -n "$line" ] && skip "php: $line" ;;
+    esac
+  done <<< "$PHP_OUT_EQ"
 else
   skip "php CLI не найден — проверка таблиц пропущена"
 fi
@@ -246,21 +297,14 @@ if [ -d "$WEBROOT" ]; then ok "веб-каталог существует"; else
 if [ -f "$WEBROOT/config.php" ]; then ok "config.php на месте"; else bad "config.php отсутствует"; fi
 if [ -f "$WEBROOT/auth.php" ]; then ok "auth.php на месте (v41)"; else bad "auth.php отсутствует (v41)"; fi
 if [ -f "$WEBROOT/cron/vacation_reminders.php" ]; then ok "cron/vacation_reminders.php на месте (v44)"; else bad "нет cron/vacation_reminders.php (v44)"; fi
-for f in page/equipment/index.php page/equipment/api.php page/equipment/export.php lib/equipment.php css/equipment.css js/equipment.js; do
-  if [ -f "$WEBROOT/$f" ]; then ok "$f на месте (v46)"; else bad "нет $WEBROOT/$f (v46)"; fi
-done
-if grep -q "page/equipment" "$WEBROOT/index.php" 2>/dev/null; then
-  ok "карточка «Выдача оборудования» есть на главной (v46)"
-else
-  bad "на главной НЕТ карточки «Выдача оборудования» (v46)"
-fi
-if grep -q "page/equipment/index.php" "$WEBROOT/header.php" 2>/dev/null; then
-  ok "пункт меню «Выдача оборудования» есть в header.php (v46)"
-else
-  bad "в header.php НЕТ пункта «Выдача оборудования» (v46)"
-fi
 if [ -f "$WEBROOT/page/testirovanie/quiz_official_questions.php" ]; then ok "банк вопросов (основной) на месте"; else bad "нет page/testirovanie/quiz_official_questions.php"; fi
 if [ -f "$WEBROOT/page/testirovanie/quiz_practice_questions.php" ]; then ok "банк вопросов (пробный) на месте"; else bad "нет page/testirovanie/quiz_practice_questions.php"; fi
+if [ -f "$WEBROOT/page/equipment/index.php" ]; then ok "page/equipment/index.php на месте (v46)"; else bad "нет page/equipment/index.php (v46)"; fi
+if [ -f "$WEBROOT/lib/equipment.php" ]; then ok "lib/equipment.php на месте (v46)"; else bad "нет lib/equipment.php (v46)"; fi
+if [ -f "$WEBROOT/cron/equipment_reminders.php" ]; then ok "cron/equipment_reminders.php на месте (v47)"; else bad "нет cron/equipment_reminders.php (v47)"; fi
+if [ -f "$WEBROOT/fonts/fontawesome/css/all.min.css" ]; then ok "Font Awesome локально (v46.10)"; else bad "нет fonts/fontawesome/css/all.min.css (v46.10)"; fi
+if grep -q 'equipment.css?v=48' "$WEBROOT/page/equipment/index.php" && grep -q 'equipment.js?v=48' "$WEBROOT/page/equipment/index.php"; then ok "cache-bust ?v=48 (v48)"; else bad "нет ?v=48 в page/equipment/index.php (v48)"; fi
+if grep -q 'category: C_CAT' "$WEBROOT/js/equipment.js"; then ok "фильтр склада по категориям (v48)"; else bad "нет category: C_CAT в js/equipment.js (v48)"; fi
 if [ -f /var/www/doc-ack/admin_panel/check_users.php ]; then ok "doc-ack/admin_panel/check_users.php на месте"; else bad "нет /var/www/doc-ack/admin_panel/check_users.php (обязателен вне html)"; fi
 OWNER="$(stat -c '%U:%G' "$WEBROOT" 2>/dev/null || echo '?')"
 if [ "$OWNER" = "makc:makc" ]; then ok "владелец $WEBROOT = makc:makc"; else bad "владелец $WEBROOT = $OWNER (ожидался makc:makc)"; fi

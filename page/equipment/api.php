@@ -213,15 +213,7 @@ if ($action === 'state') {
         });
         $out['employees'] = $emps;
 
-        $out['me'] = [
-        'login' => $currentLogin,
-        'fio' => (string)($currentUser['full_name'] ?? ''),
-        'email' => $sessionEmail,
-        'directory_rows' => count(equipment_directory_mail_index()),
-    ];
-    $out['active_total'] = (int)$pdo->query(
-        "SELECT COUNT(*) FROM equipment_issues WHERE status IN ('pending','confirmed')"
-    )->fetchColumn();
+        $out['me'] = ['login' => $currentLogin, 'fio' => (string)($currentUser['full_name'] ?? '')];
     }
 
     eq_res(200, $out);
@@ -263,13 +255,20 @@ if ($action === 'catalog') {
     $offset = max(0, eq_i($payload, 'offset'));
     $q = eq_s($payload, 'q');
     $status = eq_s($payload, 'status');
+    $category = eq_s($payload, 'category');
 
     $where = ['i.deleted_at IS NULL'];
     $params = [];
+    if ($category !== '') {
+        $where[] = 'i.category = ?';
+        $params[] = $category;
+    }
     if ($q !== '') {
         $where[] = "(i.category LIKE ? OR i.model LIKE ? OR i.inventory_no LIKE ?)";
         $like = '%' . $q . '%';
-        $params = [$like, $like, $like];
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
     }
     $join = '';
     if ($status === 'in_stock') {

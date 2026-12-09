@@ -30,7 +30,7 @@ $csrf = csrf_token();
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Выдача оборудования — База знаний</title>
 <?php require __DIR__ . '/../../head_end.php'; ?>
-<link rel="stylesheet" href="/css/equipment.css?v=46.10">
+<link rel="stylesheet" href="/css/equipment.css?v=48">
 </head>
 <body class="page-equipment">
 
@@ -147,6 +147,7 @@ $csrf = csrf_token();
     <div class="eq-card">
       <h3>Справочник оборудования</h3>
       <div class="eq-toolbar">
+        <span class="eq-cat-filter-hint" id="eq-cat-filter-hint" hidden></span>
         <input type="search" id="eq-s-q" placeholder="Поиск: тип, модель, №…" class="eq-search">
         <select id="eq-s-status">
           <option value="">Все</option>
@@ -176,6 +177,6 @@ $csrf = csrf_token();
 <?php require __DIR__ . '/../../footer.php'; ?>
 
 <script>window.EQUIP_CSRF = <?= json_encode($csrf) ?>;</script>
-<script src="/js/equipment.js?v=46.10"></script>
+<script src="/js/equipment.js?v=48"></script>
 </body>
 </html>

@@ -22,6 +22,7 @@ if (!equipment_admin()) {
 $type = (string)($_GET['type'] ?? 'journal');
 $q = trim((string)($_GET['q'] ?? ''));
 $status = trim((string)($_GET['status'] ?? ''));
+$category = trim((string)($_GET['category'] ?? ''));
 
 $pdo = equipment_pdo();
 
@@ -45,10 +46,16 @@ function eq_status_ru(string $s): string
 if ($type === 'catalog') {
     $where = ['i.deleted_at IS NULL'];
     $params = [];
+    if ($category !== '') {
+        $where[] = 'i.category = ?';
+        $params[] = $category;
+    }
     if ($q !== '') {
         $where[] = '(i.category LIKE ? OR i.model LIKE ? OR i.inventory_no LIKE ?)';
         $like = '%' . $q . '%';
-        $params = [$like, $like, $like];
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
     }
     if ($status === 'in_stock') {
         $where[] = 'ei.id IS NULL';

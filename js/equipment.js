@@ -283,9 +283,11 @@
                 inp.dataset.k = k;
                 if (k === 'category') inp.required = true;
                 inp.maxLength = k === 'inventory_no' ? 100 : 255;
-                if (it.issue_status && k !== 'model') {
+                if (it.issue_status && k !== 'model' && !(k === 'inventory_no' && !it.inventory_no)) {
                     inp.disabled = true;
-                    inp.title = 'У выданной единицы нельзя менять это поле — сначала верните её на склад';
+                    inp.title = (k === 'inventory_no' && it.inventory_no)
+                        ? 'У выданной единицы нельзя менять инвентарный № — сначала верните её на склад'
+                        : 'У выданной единицы нельзя менять это поле — сначала верните её на склад';
                 }
                 td.appendChild(inp);
                 tr.appendChild(td);

@@ -74,6 +74,18 @@
         if (i.inventory_no) s += ', № ' + i.inventory_no;
         return s;
     }
+    var EQ_ICONS = {
+        'монитор': '🖥️', 'клавиатура': '⌨️', 'мышь': '🖱️',
+        'системный блок': '💻', 'гарнитура': '🎧', 'ноутбук': '💼'
+    };
+    function eqIcon(cat) {
+        var key = String(cat || '').toLowerCase().trim();
+        if (EQ_ICONS[key]) { return EQ_ICONS[key]; }
+        for (var k in EQ_ICONS) {
+            if (key.indexOf(k) !== -1) { return EQ_ICONS[k]; }
+        }
+        return '📦';
+    }
     function emptyBox(text) {
         return el('div', 'eq-empty', text);
     }
@@ -327,9 +339,19 @@
             if (req) inp.required = true;
             return inp;
         };
-        div.appendChild(mk('Тип оборудования *', 'category', true, 100));
+        var catInp = mk('Тип оборудования *', 'category', true, 100);
+        catInp.setAttribute('list', 'eq-add-cat-list');
+        div.appendChild(catInp);
         div.appendChild(mk('Модель', 'model', false, 255));
         div.appendChild(mk('Инвентарный №', 'inventory_no', false, 100));
+        var addDl = el('datalist');
+        addDl.id = 'eq-add-cat-list';
+        (S.catalog_categories || []).forEach(function (c) {
+            var o = el('option');
+            o.value = c.name;
+            addDl.appendChild(o);
+        });
+        div.appendChild(addDl);
         var save = el('button', 'eq-btn eq-btn-primary', 'Добавить');
         save.type = 'button';
         save.addEventListener('click', function () {
@@ -424,30 +446,40 @@
         var dl = $('#eq-i-model-list');
         var emp = $('#eq-i-employee');
 
-        catInput.setAttribute('list', 'eq-i-cat-list');
-        var catList = $('#eq-i-cat-list');
-        if (!catList) {
-            catList = el('datalist');
-            catList.id = 'eq-i-cat-list';
-            catInput.parentNode.insertBefore(catList, catInput.nextSibling);
+        /* Тип — обычный выпадающий список из справочника (как в прототипе v4).
+           Раньше наполнялся только datalist, поэтому select оставался пустым. */
+        var prevCat = catInput.value;
+        var prevEmp = emp.value;
+        var cats = S.catalog_categories || [];
+        if (!cats.length) {
+            catInput.innerHTML = '<option value="">справочник пуст — добавьте оборудование на складе</option>';
+        } else {
+            catInput.innerHTML = '<option value="">— выберите тип —</option>';
+            cats.forEach(function (c) {
+                var o = el('option');
+                o.value = c.name;
+                o.textContent = c.name;
+                catInput.appendChild(o);
+            });
         }
-        catList.innerHTML = '';
-        (S.catalog_categories || []).forEach(function (c) {
-            var o = el('option');
-            o.value = c.name;
-            catList.appendChild(o);
-        });
+        var catKept = false;
+        cats.forEach(function (c) { if (prevCat && c.name === prevCat) catKept = true; });
+        if (catKept) { catInput.value = prevCat; }
         modelInput.value = '';
         dl.innerHTML = '';
         $('#eq-i-unit').innerHTML = '<option value="">— без номера —</option>';
         emp.innerHTML = '';
+        var empKept = false;
         (S.employees || []).forEach(function (e) {
             var o = el('option');
             o.value = e.login;
             o.textContent = e.full_name + (e.department ? ' — ' + e.department : '');
             emp.appendChild(o);
+            if (prevEmp && e.login === prevEmp) empKept = true;
         });
+        if (empKept) { emp.value = prevEmp; }
         $('#eq-i-date').value = todayIso();
+        refreshModelList();
     }
 
     function refreshModelList() {
@@ -513,9 +545,10 @@
         (S.categories || []).forEach(function (c) {
             var card = el('div', 'eq-cat');
             var head = el('div', 'eq-cat-head');
-            head.appendChild(el('div', 'eq-cat-name', c.category));
+            head.appendChild(el('div', 'eq-cat-name', eqIcon(c.category) + ' ' + c.category));
+            head.appendChild(el('div', 'eq-cat-big', c.total + ' шт.'));
             head.appendChild(el('div', 'eq-cat-nums',
-                'всего: ' + c.total + ' · на складе: ' + (c.total - c.issued) + ' · выдано: ' + c.issued));
+                'на складе: ' + (c.total - c.issued) + ' · выдано: ' + c.issued));
             card.appendChild(head);
             var bar = el('div', 'eq-cat-bar');
             var fill = el('div', 'eq-cat-fill');

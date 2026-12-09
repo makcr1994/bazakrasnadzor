@@ -271,7 +271,7 @@ if ($action === 'catalog') {
 
     $st = $pdo->prepare(
         "SELECT i.id, i.category, i.model, i.inventory_no, i.created_at, i.updated_at,
-                ei.status AS issue_status, ei.employee_fio AS holder "
+                ei.id AS issue_id, ei.status AS issue_status, ei.employee_fio AS holder "
         . $sql . " ORDER BY i.category, i.model, i.inventory_no, i.id LIMIT 10 OFFSET " . (int)$offset
     );
     $st->execute($params);
@@ -670,9 +670,6 @@ if ($action === 'item_edit') {
         }
         if ($issued && $category !== (string)$item['category']) {
             throw new RuntimeException('У выданной единицы нельзя менять тип (сначала верните её на склад).');
-        }
-        if ($issued && $inv !== '' && $inv !== (string)$item['inventory_no']) {
-            throw new RuntimeException('У выданной единицы нельзя менять инвентарный № (сначала верните её на склад).');
         }
         if ($inv !== '') {
             $st2 = $pdo->prepare(

@@ -14,6 +14,11 @@
     /* ---------- утилиты ---------- */
     function $(sel, root) { return (root || document).querySelector(sel); }
     function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+    /* подписка, которая не падает, если элемента нет (у рядового пользователя нет админ-вкладок) */
+    function on(sel, ev, fn) {
+        var n = $(sel);
+        if (n) { n.addEventListener(ev, fn); }
+    }
     function el(tag, cls, text) {
         var e = document.createElement(tag);
         if (cls) e.className = cls;
@@ -584,9 +589,9 @@
     }
 
     function bindIssueForm() {
-        $('#eq-i-category').addEventListener('change', refreshModelList);
-        $('#eq-i-model').addEventListener('change', refreshUnits);
-        $('#eq-issue-form').addEventListener('submit', function (ev) {
+        on('#eq-i-category', 'change', refreshModelList);
+        on('#eq-i-model', 'change', refreshUnits);
+        on('#eq-issue-form', 'submit', function (ev) {
             ev.preventDefault();
             var btn = $('#eq-issue-form button[type=submit]');
             btn.disabled = true;
@@ -633,30 +638,30 @@
 
     function bindStock() {
         var qTimer = null;
-        $('#eq-s-q').addEventListener('input', function () {
+        on('#eq-s-q', 'input', function () {
             clearTimeout(qTimer);
             qTimer = setTimeout(function () {
                 C_Q = $('#eq-s-q').value.trim();
                 refreshStock(true);
             }, 300);
         });
-        $('#eq-s-status').addEventListener('change', function () {
+        on('#eq-s-status', 'change', function () {
             C_STATUS = $('#eq-s-status').value;
             refreshStock(true);
         });
-        $('#eq-j-status').addEventListener('change', function () {
+        on('#eq-j-status', 'change', function () {
             J_STATUS = $('#eq-j-status').value;
             refreshJournal(true);
         });
-        $('#eq-j-more').addEventListener('click', function () {
+        on('#eq-j-more', 'click', function () {
             J_OFFSET += 10;
             refreshJournal(false);
         });
-        $('#eq-s-more').addEventListener('click', function () {
+        on('#eq-s-more', 'click', function () {
             C_OFFSET += 10;
             refreshStock(false);
         });
-        $('#eq-s-add').addEventListener('click', addFormRow);
+        on('#eq-s-add', 'click', addFormRow);
     }
 
     /* ---------- общая перезагрузка состояния ---------- */
@@ -676,8 +681,12 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
-        bindIssueForm();
-        bindStock();
         reloadState();
+        try {
+            bindIssueForm();
+            bindStock();
+        } catch (e) {
+            /* У рядового пользователя админ-элементов нет — это нормально. */
+        }
     });
 })();

@@ -96,10 +96,10 @@ if ($action === 'state') {
                 i.id AS item_id, i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE ei.employee_login = ? AND ei.status IN ('pending','confirmed')
+         WHERE LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ? AND ei.status IN ('pending','confirmed')
          ORDER BY ei.id DESC"
     );
-    $st->execute([$currentLogin]);
+    $st->execute([eq_norm_login($currentLogin)]);
     $mine = $st->fetchAll(PDO::FETCH_ASSOC);
 
     $pending = [];
@@ -122,11 +122,11 @@ if ($action === 'state') {
                 i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE ei.employee_login = ? AND ei.status IN ('rejected','returned')
+         WHERE LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ? AND ei.status IN ('rejected','returned')
          ORDER BY COALESCE(ei.returned_at, ei.rejected_at) DESC, ei.id DESC
          LIMIT 50"
     );
-    $st->execute([$currentLogin]);
+    $st->execute([eq_norm_login($currentLogin)]);
     $out['history'] = $st->fetchAll(PDO::FETCH_ASSOC);
 
     if ($isAdmin) {
@@ -320,7 +320,8 @@ if ($action === 'issue') {
     $category = eq_s($payload, 'category');
     $model = eq_s($payload, 'model');
     $itemId = eq_i($payload, 'item_id');
-    $empLogin = mb_strtolower(eq_s($payload, 'employee_login'), 'UTF-8');
+    $empLoginRaw = eq_s($payload, 'employee_login');
+    $empLogin = eq_norm_login($empLoginRaw);
     $date = equipment_valid_date(eq_s($payload, 'issued_date'));
     $issuedDate = $date ?: equipment_today();
 
@@ -331,8 +332,11 @@ if ($action === 'issue') {
         eq_res(400, ['ok' => false, 'message' => 'Выберите сотрудника.']);
     }
 
-    /* Сотрудник из справочника */
-    $emp = equipment_employee_by_login($empLogin);
+    /* Сотрудник из справочника: точное совпадение, затем нормализованное */
+    $emp = equipment_employee_by_login($empLoginRaw);
+    if (!$emp && $empLogin !== $empLoginRaw) {
+        $emp = equipment_employee_by_login($empLogin);
+    }
     if (!$emp) {
         eq_res(400, ['ok' => false, 'message' => 'Сотрудник не найден в справочнике (возможно, неактивен).']);
     }
@@ -419,7 +423,7 @@ if ($action === 'confirm' || $action === 'reject') {
         if (!$issue) {
             throw new RuntimeException('Запись не найдена.');
         }
-        if (mb_strtolower((string)$issue['employee_login'], 'UTF-8') !== $currentLogin) {
+        if (eq_norm_login((string)$issue['employee_login']) !== eq_norm_login($currentLogin)) {
             throw new RuntimeException('Подтвердить может только сам сотрудник.');
         }
         if ($issue['status'] !== 'pending') {
@@ -544,11 +548,11 @@ if ($action === 'set_inventory') {
         $st = $pdo->prepare(
             "SELECT i.*, (SELECT ei.id FROM equipment_issues ei
                           WHERE ei.item_id = i.id AND ei.status IN ('pending','confirmed')
-                            AND ei.employee_login = ?
+                            AND LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ?
                           LIMIT 1) AS my_issue_id
              FROM equipment_items i WHERE i.id = ? AND i.deleted_at IS NULL FOR UPDATE"
         );
-        $st->execute([$currentLogin, $itemId]);
+        $st->execute([eq_norm_login($currentLogin), $itemId]);
         $item = $st->fetch(PDO::FETCH_ASSOC);
         if (!$item) {
             throw new RuntimeException('Единица не найдена.');

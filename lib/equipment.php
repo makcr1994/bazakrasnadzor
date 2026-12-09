@@ -57,17 +57,42 @@ function equipment_admin(): bool
     return function_exists('is_admin') ? is_admin() : false;
 }
 
-/** Сотрудник из единого справочника по логину. */
+/** Приводит логин к единому виду: домен-префикс и @-суффикс отбрасываются. */
+function eq_norm_login(string $login): string
+{
+    $login = trim($login);
+    if (strpos($login, '\\') !== false) {
+        $parts = explode('\\', $login);
+        $login = trim(end($parts));
+    }
+    $at = strpos($login, '@');
+    if ($at !== false) {
+        $login = trim(substr($login, 0, $at));
+    }
+    return mb_strtolower($login, 'UTF-8');
+}
+
+/** Сотрудник из справочника по логину; если точного совпадения нет — сравниваем в нормализованном виде. */
 function equipment_employee_by_login(string $login): ?array
 {
     if (!function_exists('directory_employee_by_login')) {
         require_once __DIR__ . '/employees.php';
     }
     try {
-        return directory_employee_by_login($login);
+        $emp = directory_employee_by_login($login);
+        if ($emp) {
+            return $emp;
+        }
     } catch (Throwable $e) {
-        return null;
+        $emp = null;
     }
+    $norm = eq_norm_login($login);
+    foreach (equipment_employees() as $e) {
+        if ((string)($e['login'] ?? '') !== '' && eq_norm_login((string)$e['login']) === $norm) {
+            return $e;
+        }
+    }
+    return null;
 }
 
 /** Полный список активных сотрудников справочника. */

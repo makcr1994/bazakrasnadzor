@@ -91,8 +91,65 @@ function equipment_employee_by_login(string $login): ?array
         if ((string)($e['login'] ?? '') !== '' && eq_norm_login((string)$e['login']) === $norm) {
             return $e;
         }
+        $mail = eq_mail_local((string)($e['email'] ?? ''));
+        if ($mail !== '' && $mail === $norm) {
+            return $e;
+        }
     }
     return null;
+}
+
+/** Локальная часть e-mail в нижнем регистре (до @). */
+function eq_mail_local(string $email): string
+{
+    $email = trim($email);
+    $at = strpos($email, '@');
+    if ($at === false) {
+        return '';
+    }
+    return mb_strtolower(trim(substr($email, 0, $at)), 'UTF-8');
+}
+
+/** Индекс справочника: нормализованный логин => локальная часть e-mail. */
+function equipment_directory_mail_index(): array
+{
+    static $index = null;
+    if ($index !== null) {
+        return $index;
+    }
+    $index = [];
+    foreach (equipment_employees() as $e) {
+        $login = (string)($e['login'] ?? '');
+        $mail = eq_mail_local((string)($e['email'] ?? ''));
+        if ($login === '' || $mail === '') {
+            continue;
+        }
+        $index[eq_norm_login($login)] = $mail;
+    }
+    return $index;
+}
+
+/** Ключи личности из записи выдачи: нормализованный логин и локальная часть e-mail справочника. */
+function eq_issue_identity_keys(array $issue): array
+{
+    $index = equipment_directory_mail_index();
+    $normLogin = eq_norm_login((string)($issue['employee_login'] ?? ''));
+    $keys = [$normLogin];
+    if (isset($index[$normLogin]) && $index[$normLogin] !== '') {
+        $keys[] = $index[$normLogin];
+    }
+    return $keys;
+}
+
+/** Совпадает ли выдача с текущим пользователем: логин сессии или его e-mail из kerberos/ldap. */
+function eq_issue_is_mine(array $issue, string $currentLogin, string $currentEmail = ''): bool
+{
+    $mine = [eq_norm_login($currentLogin)];
+    $mailLocal = eq_mail_local($currentEmail);
+    if ($mailLocal !== '') {
+        $mine[] = $mailLocal;
+    }
+    return count(array_intersect($mine, eq_issue_identity_keys($issue))) > 0;
 }
 
 /** Полный список активных сотрудников справочника. */

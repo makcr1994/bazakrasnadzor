@@ -30,7 +30,7 @@ $csrf = csrf_token();
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Выдача оборудования — База знаний</title>
 <?php require __DIR__ . '/../../head_end.php'; ?>
-<link rel="stylesheet" href="/css/equipment.css?v=46.7">
+<link rel="stylesheet" href="/css/equipment.css?v=46.8">
 </head>
 <body class="page-equipment">
 
@@ -176,6 +176,6 @@ $csrf = csrf_token();
 <?php require __DIR__ . '/../../footer.php'; ?>
 
 <script>window.EQUIP_CSRF = <?= json_encode($csrf) ?>;</script>
-<script src="/js/equipment.js?v=46.7"></script>
+<script src="/js/equipment.js?v=46.8"></script>
 </body>
 </html>

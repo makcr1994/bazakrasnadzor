@@ -90,17 +90,23 @@ if ($action === 'state') {
     $out = ['ok' => true, 'is_admin' => $isAdmin, 'csrf' => csrf_token()];
 
     /* Мой кабинет */
+    $sessionEmail = (string)($currentUser['email'] ?? '');
     $st = $pdo->prepare(
         "SELECT ei.id, ei.status, ei.issued_date, ei.confirmed_at, ei.rejected_at, ei.returned_at,
-                ei.reject_reason, ei.issued_by_fio,
+                ei.reject_reason, ei.issued_by_fio, ei.employee_login,
                 i.id AS item_id, i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ? AND ei.status IN ('pending','confirmed')
+         WHERE ei.status IN ('pending','confirmed')
          ORDER BY ei.id DESC"
     );
-    $st->execute([eq_norm_login($currentLogin)]);
-    $mine = $st->fetchAll(PDO::FETCH_ASSOC);
+    $st->execute();
+    $mine = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if (eq_issue_is_mine($r, $currentLogin, $sessionEmail)) {
+            $mine[] = $r;
+        }
+    }
 
     $pending = [];
     $confirmed = [];
@@ -122,12 +128,18 @@ if ($action === 'state') {
                 i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ? AND ei.status IN ('rejected','returned')
+         WHERE ei.status IN ('rejected','returned')
          ORDER BY COALESCE(ei.returned_at, ei.rejected_at) DESC, ei.id DESC
-         LIMIT 50"
+         LIMIT 200"
     );
-    $st->execute([eq_norm_login($currentLogin)]);
-    $out['history'] = $st->fetchAll(PDO::FETCH_ASSOC);
+    $st->execute();
+    $hist = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if (eq_issue_is_mine($r, $currentLogin, $sessionEmail)) {
+            $hist[] = $r;
+        }
+    }
+    $out['history'] = array_slice($hist, 0, 50);
 
     if ($isAdmin) {
         /* Сводка по категориям — одним запросом */
@@ -423,7 +435,7 @@ if ($action === 'confirm' || $action === 'reject') {
         if (!$issue) {
             throw new RuntimeException('Запись не найдена.');
         }
-        if (eq_norm_login((string)$issue['employee_login']) !== eq_norm_login($currentLogin)) {
+        if (!eq_issue_is_mine($issue, $currentLogin, (string)($currentUser['email'] ?? ''))) {
             throw new RuntimeException('Подтвердить может только сам сотрудник.');
         }
         if ($issue['status'] !== 'pending') {
@@ -548,16 +560,20 @@ if ($action === 'set_inventory') {
         $st = $pdo->prepare(
             "SELECT i.*, (SELECT ei.id FROM equipment_issues ei
                           WHERE ei.item_id = i.id AND ei.status IN ('pending','confirmed')
-                            AND LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(ei.employee_login, '\\\\', -1), '@', 1)) = ?
-                          LIMIT 1) AS my_issue_id
+                          LIMIT 1) AS active_issue_id
              FROM equipment_items i WHERE i.id = ? AND i.deleted_at IS NULL FOR UPDATE"
         );
-        $st->execute([eq_norm_login($currentLogin), $itemId]);
+        $st->execute([$itemId]);
         $item = $st->fetch(PDO::FETCH_ASSOC);
         if (!$item) {
             throw new RuntimeException('Единица не найдена.');
         }
-        if (!$item['my_issue_id']) {
+        if (empty($item['active_issue_id'])) {
+            throw new RuntimeException('Это оборудование не числится за вами.');
+        }
+        $stOwner = $pdo->prepare('SELECT employee_login FROM equipment_issues WHERE id = ?');
+        $stOwner->execute([(int)$item['active_issue_id']]);
+        if (!eq_issue_is_mine(['employee_login' => (string)$stOwner->fetchColumn()], $currentLogin, (string)($currentUser['email'] ?? ''))) {
             throw new RuntimeException('Это оборудование не числится за вами.');
         }
         if (!empty($item['inventory_no'])) {

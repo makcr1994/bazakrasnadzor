@@ -213,7 +213,15 @@ if ($action === 'state') {
         });
         $out['employees'] = $emps;
 
-        $out['me'] = ['login' => $currentLogin, 'fio' => (string)($currentUser['full_name'] ?? '')];
+        $out['me'] = [
+        'login' => $currentLogin,
+        'fio' => (string)($currentUser['full_name'] ?? ''),
+        'email' => $sessionEmail,
+        'directory_rows' => count(equipment_directory_mail_index()),
+    ];
+    $out['active_total'] = (int)$pdo->query(
+        "SELECT COUNT(*) FROM equipment_issues WHERE status IN ('pending','confirmed')"
+    )->fetchColumn();
     }
 
     eq_res(200, $out);

@@ -110,6 +110,8 @@
         var pending = S.pending || [];
         var confirmed = S.confirmed || [];
         var history = S.history || [];
+        var me = S.me || {};
+        console.log('[equipment] вход:', me.login || '(нет)', '| e-mail:', me.email || '(нет)', '| строк в справочнике:', me.directory_rows, '| активных выдач всего:', me.active_total);
 
         /* бейдж вкладки */
         var badge = $('#eq-badge-kabinet');
@@ -137,6 +139,16 @@
             acts.appendChild(no);
             b.appendChild(acts);
             banner.appendChild(b);
+        }
+
+        if (me.active_total > 0 && !pending.length && !confirmed.length) {
+            var dbg = el('div', 'eq-banner');
+            dbg.appendChild(el('div', 'eq-banner-title', 'Оборудование в системе есть, но оно не привязано к вашей учётной записи.'));
+            var det = 'Ключи входа: логин «' + (me.login || '—') + '»';
+            if (me.email) { det += ', e-mail «' + me.email + '»'; }
+            det += '. Сообщите эти данные администратору — он привяжет выдачу.';
+            dbg.appendChild(el('div', 'eq-banner-sub', det));
+            banner.appendChild(dbg);
         }
 
         /* ожидающие */
@@ -283,9 +295,11 @@
                 inp.dataset.k = k;
                 if (k === 'category') inp.required = true;
                 inp.maxLength = k === 'inventory_no' ? 100 : 255;
-                if (it.issue_status && k === 'category') {
+                if (it.issue_status && k !== 'model' && !(k === 'inventory_no' && !it.inventory_no)) {
                     inp.disabled = true;
-                    inp.title = 'Тип у выданной единицы менять нельзя — сначала верните её на склад';
+                    inp.title = (k === 'inventory_no' && it.inventory_no)
+                        ? 'У выданной единицы нельзя менять инвентарный № — сначала верните её на склад'
+                        : 'У выданной единицы нельзя менять это поле — сначала верните её на склад';
                 }
                 td.appendChild(inp);
                 tr.appendChild(td);
@@ -333,19 +347,6 @@
             edit.type = 'button';
             edit.addEventListener('click', function () { tr.replaceWith(catalogRow(it, true)); });
             tdA2.appendChild(edit);
-            if (it.issue_status) {
-                var take = el('button', 'eq-btn eq-btn-sm eq-btn-danger', 'Забрать на склад');
-                take.type = 'button';
-                take.addEventListener('click', function () {
-                    if (!window.confirm('Забрать «' + itemLabel(it) + '» у ' + (it.holder || 'сотрудника') + ' и вернуть на склад?')) return;
-                    take.disabled = true;
-                    api('return', { issue_id: it.issue_id }).then(function (r) {
-                        toast(r.message || 'Возврат оформлен', 'ok');
-                        reloadState();
-                    }, function () { take.disabled = false; });
-                });
-                tdA2.appendChild(take);
-            }
             var del = el('button', 'eq-btn eq-btn-sm eq-btn-danger', 'Удалить');
             del.type = 'button';
             if (it.issue_status) {

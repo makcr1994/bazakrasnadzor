@@ -141,6 +141,21 @@ function eq_issue_identity_keys(array $issue): array
     return $keys;
 }
 
+/** Нечёткие варианты ключа: «savkov-mv» -> «savkov» (до дефиса) и «savkovmv» (без дефисов). */
+function eq_key_variants(string $key): array
+{
+    $out = [];
+    $pos = strpos($key, '-');
+    if ($pos > 0) {
+        $out[] = substr($key, 0, $pos);
+    }
+    $dashless = str_replace('-', '', $key);
+    if ($dashless !== $key && $dashless !== '') {
+        $out[] = $dashless;
+    }
+    return $out;
+}
+
 /** Совпадает ли выдача с текущим пользователем: логин сессии или его e-mail из kerberos/ldap. */
 function eq_issue_is_mine(array $issue, string $currentLogin, string $currentEmail = ''): bool
 {
@@ -149,7 +164,37 @@ function eq_issue_is_mine(array $issue, string $currentLogin, string $currentEma
     if ($mailLocal !== '') {
         $mine[] = $mailLocal;
     }
-    return count(array_intersect($mine, eq_issue_identity_keys($issue))) > 0;
+    $issueKeys = eq_issue_identity_keys($issue);
+    foreach ($mine as $k) {
+        if (in_array($k, $issueKeys, true)) {
+            return true;
+        }
+    }
+    /* Нечёткое сопоставление: вариант должен быть уникален в справочнике,
+       чтобы выдача не «перетекла» на однофамильца. */
+    $dirIndex = equipment_directory_mail_index();
+    if (count($dirIndex) === 0) {
+        return false;
+    }
+    $counts = [];
+    foreach ($dirIndex as $mailLocalOfRow) {
+        foreach (array_unique(eq_key_variants($mailLocalOfRow)) as $v) {
+            $counts[$v] = ($counts[$v] ?? 0) + 1;
+        }
+    }
+    foreach ($mine as $sk) {
+        foreach (eq_key_variants($sk) as $v) {
+            if ($v === '' || ($counts[$v] ?? 0) !== 1) {
+                continue;
+            }
+            foreach ($issueKeys as $ik) {
+                if (in_array($v, eq_key_variants($ik), true)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 /** Полный список активных сотрудников справочника. */

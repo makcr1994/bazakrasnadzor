@@ -93,7 +93,7 @@ if ($action === 'state') {
     $st = $pdo->prepare(
         "SELECT ei.id, ei.status, ei.issued_date, ei.confirmed_at, ei.rejected_at, ei.returned_at,
                 ei.reject_reason, ei.issued_by_fio,
-                i.category, i.model, i.inventory_no
+                i.id AS item_id, i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
          WHERE ei.employee_login = ? AND ei.status IN ('pending','confirmed')
@@ -528,6 +528,67 @@ if ($action === 'remind') {
 
 /* ================= справочник: create / edit / delete ================= */
 
+/* ================= set_inventory (сотрудник указывает инв. № своему оборудованию) ================= */
+
+if ($action === 'set_inventory') {
+    $itemId = eq_i($payload, 'item_id');
+    $inv = trim(eq_s($payload, 'inventory_no'));
+    if ($inv === '') {
+        eq_res(400, ['ok' => false, 'message' => 'Укажите инвентарный №.']);
+    }
+    if (mb_strlen($inv, 'UTF-8') > 100) {
+        eq_res(400, ['ok' => false, 'message' => 'Слишком длинный инвентарный №.']);
+    }
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare(
+            "SELECT i.*, (SELECT ei.id FROM equipment_issues ei
+                          WHERE ei.item_id = i.id AND ei.status IN ('pending','confirmed')
+                            AND ei.employee_login = ?
+                          LIMIT 1) AS my_issue_id
+             FROM equipment_items i WHERE i.id = ? AND i.deleted_at IS NULL FOR UPDATE"
+        );
+        $st->execute([$currentLogin, $itemId]);
+        $item = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$item) {
+            throw new RuntimeException('Единица не найдена.');
+        }
+        if (!$item['my_issue_id']) {
+            throw new RuntimeException('Это оборудование не числится за вами.');
+        }
+        if (!empty($item['inventory_no'])) {
+            throw new RuntimeException('У единицы уже указан инвентарный № — если он неверный, обратитесь к администратору.');
+        }
+        $st2 = $pdo->prepare(
+            'SELECT id FROM equipment_items WHERE deleted_at IS NULL AND inventory_no = ? AND id <> ? LIMIT 1'
+        );
+        $st2->execute([$inv, $itemId]);
+        if ($st2->fetchColumn()) {
+            throw new RuntimeException('Единица с таким инвентарным № уже есть в справочнике.');
+        }
+        $pdo->prepare(
+            'UPDATE equipment_items SET inventory_no = ?, updated_by = ?, updated_at = NOW() WHERE id = ?'
+        )->execute([$inv, $currentLogin, $itemId]);
+        $pdo->prepare(
+            "INSERT INTO equipment_edit_log (item_id, changed_by, action, old_values, new_values)
+             VALUES (?, ?, 'inventory_by_employee', ?, ?)"
+        )->execute([
+            $itemId, $currentLogin,
+            json_encode(['inventory_no' => $item['inventory_no']], JSON_UNESCAPED_UNICODE),
+            json_encode(['inventory_no' => $inv], JSON_UNESCAPED_UNICODE),
+        ]);
+        $pdo->commit();
+    } catch (RuntimeException $e) {
+        $pdo->rollBack();
+        eq_res(400, ['ok' => false, 'message' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        error_log('equipment set_inventory: ' . $e->getMessage());
+        eq_res(500, ['ok' => false, 'message' => 'Не удалось сохранить инвентарный №.']);
+    }
+    eq_res(200, ['ok' => true, 'message' => 'Инвентарный № сохранён.']);
+}
+
 if ($action === 'item_create') {
     if (!$isAdmin) {
         eq_res(403, ['ok' => false, 'message' => 'Раздел доступен только администраторам.']);
@@ -535,8 +596,14 @@ if ($action === 'item_create') {
     $category = eq_s($payload, 'category');
     $model = eq_s($payload, 'model');
     $inv = eq_s($payload, 'inventory_no');
+    $qty = eq_i($payload, 'qty');
+    if ($qty < 1) { $qty = 1; }
+    if ($qty > 100) { $qty = 100; }
     if ($category === '') {
         eq_res(400, ['ok' => false, 'message' => 'Укажите тип оборудования.']);
+    }
+    if ($qty > 1 && $inv !== '') {
+        eq_res(400, ['ok' => false, 'message' => 'При количестве больше 1 инвентарный № не указывается — единицы добавятся без номера, номера можно проставить позже.']);
     }
     if ($inv !== '') {
         $st = $pdo->prepare(
@@ -550,19 +617,29 @@ if ($action === 'item_create') {
     $st = $pdo->prepare(
         'INSERT INTO equipment_items (category, model, inventory_no, created_by) VALUES (?, ?, ?, ?)'
     );
-    $st->execute([$category, $model !== '' ? $model : null, $inv !== '' ? $inv : null, $currentLogin]);
-    $newId = (int)$pdo->lastInsertId();
-
-    $st = $pdo->prepare(
+    $stLog = $pdo->prepare(
         "INSERT INTO equipment_edit_log (item_id, changed_by, action, new_values)
          VALUES (?, ?, 'create', ?)"
     );
-    $st->execute([$newId, $currentLogin, json_encode(
-        ['category' => $category, 'model' => $model, 'inventory_no' => $inv],
-        JSON_UNESCAPED_UNICODE
-    )]);
+    $pdo->beginTransaction();
+    try {
+        for ($n = 0; $n < $qty; $n++) {
+            $st->execute([$category, $model !== '' ? $model : null, $inv !== '' ? $inv : null, $currentLogin]);
+            $newId = (int)$pdo->lastInsertId();
+            $stLog->execute([$newId, $currentLogin, json_encode(
+                ['category' => $category, 'model' => $model, 'inventory_no' => $inv, 'qty' => $qty],
+                JSON_UNESCAPED_UNICODE
+            )]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        error_log('equipment item_create: ' . $e->getMessage());
+        eq_res(500, ['ok' => false, 'message' => 'Не удалось добавить единицы.']);
+    }
 
-    eq_res(200, ['ok' => true, 'message' => 'Единица добавлена в справочник.']);
+    $msg = ($qty === 1) ? 'Единица добавлена в справочник.' : 'Добавлено единиц в справочник: ' . $qty . '.';
+    eq_res(200, ['ok' => true, 'message' => $msg]);
 }
 
 if ($action === 'item_edit') {

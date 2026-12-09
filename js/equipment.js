@@ -157,6 +157,7 @@
                 no.addEventListener('click', function () { rejectInline(row, r.id); });
                 acts.appendChild(ok); acts.appendChild(no);
                 row.appendChild(acts);
+                if (!r.inventory_no) { row.appendChild(invForm(r)); }
                 pl.appendChild(row);
             });
         }
@@ -172,8 +173,10 @@
                 var meta = [];
                 if (r.issued_date) meta.push('выдано ' + fmtDate(r.issued_date));
                 if (r.confirmed_at) meta.push('подтверждено ' + fmtDate(r.confirmed_at));
+                if (!r.inventory_no) meta.push('инвентарный № не указан');
                 row.appendChild(el('div', 'eq-row-sub', meta.join(' · ')));
                 var st = el('div', 'eq-row-status'); st.appendChild(statusBadge(r.status)); row.appendChild(st);
+                if (!r.inventory_no) { row.appendChild(invForm(r)); }
                 cl.appendChild(row);
             });
         }
@@ -195,6 +198,32 @@
                 hl.appendChild(row);
             });
         }
+    }
+
+    /* поле ввода инвентарного № сотрудником (только для единиц без номера) */
+    function invForm(r) {
+        var wrap = el('div', 'eq-row-actions eq-inv-form');
+        var inp = el('input', 'eq-input eq-input-cell');
+        inp.type = 'text';
+        inp.placeholder = 'Инвентарный №';
+        inp.maxLength = 100;
+        var btn = el('button', 'eq-btn eq-btn-sm eq-btn-primary', 'Указать №');
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+            var val = inp.value.trim();
+            if (!val) { toast('Укажите инвентарный №', 'error'); return; }
+            btn.disabled = true;
+            api('set_inventory', { item_id: r.item_id, inventory_no: val }).then(function (res) {
+                toast(res.message || 'Инвентарный № сохранён', 'ok');
+                reloadState();
+            }, function () { btn.disabled = false; });
+        });
+        inp.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') { ev.preventDefault(); btn.click(); }
+        });
+        wrap.appendChild(inp);
+        wrap.appendChild(btn);
+        return wrap;
     }
 
     function confirmIssue(issueId) {
@@ -352,13 +381,35 @@
             addDl.appendChild(o);
         });
         div.appendChild(addDl);
+        var qty = el('input', 'eq-input');
+        qty.type = 'number';
+        qty.min = '1';
+        qty.max = '100';
+        qty.value = '1';
+        qty.dataset.k = 'qty';
+        qty.title = 'Сколько единиц добавить (от 1 до 100)';
+        div.appendChild(qty);
         var save = el('button', 'eq-btn eq-btn-primary', 'Добавить');
         save.type = 'button';
         save.addEventListener('click', function () {
-            var vals = { category: '', model: '', inventory_no: '' };
-            $all('input', div).forEach(function (i) { vals[i.dataset.k] = i.value.trim(); });
+            var vals = { category: '', model: '', inventory_no: '', qty: '1' };
+            $all('input', div).forEach(function (i) {
+                if (i.dataset.k) { vals[i.dataset.k] = i.value.trim(); }
+            });
             if (!vals.category) { toast('Укажите тип оборудования', 'error'); return; }
-            api('item_create', vals).then(function (r) {
+            var n = parseInt(vals.qty, 10);
+            if (isNaN(n) || n < 1) { n = 1; }
+            if (n > 100) { n = 100; }
+            if (n > 1 && vals.inventory_no) {
+                toast('При количестве больше 1 инвентарный № не указывается — единицы добавятся без номера', 'error');
+                return;
+            }
+            api('item_create', {
+                category: vals.category,
+                model: vals.model,
+                inventory_no: vals.inventory_no,
+                qty: n
+            }).then(function (r) {
                 toast(r.message || 'Добавлено', 'ok');
                 div.remove();
                 reloadState();

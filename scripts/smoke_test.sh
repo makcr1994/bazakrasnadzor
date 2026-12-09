@@ -1,6 +1,10 @@
 #!/bin/bash
 # ============================================================
-# smoke_test.sh v3 — быстрая проверка здоровья портала baza1 (v44+v46: выдача оборудования)
+# smoke_test.sh v3.1 — быстрая проверка здоровья портала baza1 (v44+v46: выдача оборудования)
+#
+# v3.1 (09.12.2026): исправлен перенос кавычек в SHOW COLUMNS ... LIKE \"user_login\"
+#   (shell съедал кавычки — отсюда SQL-ошибка 1064); из списка quiz-функций убраны
+#   несуществующие quiz_is_admin и quiz_user_login.
 #
 # Новое в v2 (08.12.2026):
 #   - раздел 4: ключевые функции PHP (db, quiz_*, site_settings_*)
@@ -174,7 +178,7 @@ if command -v php >/dev/null 2>&1; then
     try {
       require $root . "/page/testirovanie/quiz_config.php";
       foreach (array("quiz_database","quiz_modes","quiz_official_password_valid",
-                     "quiz_expected_password_hash","quiz_is_admin","quiz_user_login") as $f) {
+                     "quiz_expected_password_hash") as $f) {
         if (function_exists($f)) { echo "PASS: функция $f на месте\n"; }
         else { echo "FAIL: функция $f ОТСУТСТВУЕТ\n"; }
       }
@@ -216,7 +220,7 @@ if command -v php >/dev/null 2>&1; then
         else { echo "FAIL: таблицы $t НЕТ\n"; }
       }
       foreach (array("test_results","practice_test_results") as $t) {
-        $st = $pdo->query("SHOW COLUMNS FROM `$t` LIKE 'user_login'");
+        $st = $pdo->query("SHOW COLUMNS FROM `$t` LIKE \"user_login\"");
         if ($st && $st->fetchColumn()) { echo "PASS: $t.user_login есть\n"; }
         else { echo "FAIL: в $t нет столбца user_login\n"; }
       }

@@ -32,6 +32,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/site_settings.php';
+require_once __DIR__ . '/../lib/mail_profiles.php'; // v51
 require_once __DIR__ . '/../lib/vacation_mail.php';
 
 date_default_timezone_set('Asia/Krasnoyarsk');
@@ -194,7 +195,7 @@ if ($TEST_EMAIL !== '') {
     $stmt->execute([$today->format('Y-m-d')]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $smtp = portal_smtp_config();
+    $smtp = mail_profile('vacation'); // v51: профиль «Графика отпусков»
     if ($row) {
         $html = vac_body_html($row['full_name'], [$row], 30, true);
         $subject = '[ТЕСТ] Ваш отпуск начнётся через 30 дней — ' . vac_date((string)$row['start_date']);
@@ -270,7 +271,7 @@ if (!$groups) {
     exit(0);
 }
 
-$smtp = portal_smtp_config();
+$smtp = mail_profile('vacation'); // v51: профиль «Графика отпусков»
 $okCount = 0;
 $failCount = 0;
 $insertLog = $pdo->prepare('INSERT INTO vacation_reminder_log (interval_id, kind) VALUES (?, ?)');

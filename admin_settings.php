@@ -10,6 +10,7 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/lib/site_settings.php';
+require_once __DIR__ . '/lib/mail_profiles.php'; // v51: три почтовых профиля
 require_once __DIR__ . '/lib/max_transport_client.php';
 
 secure_session_start();
@@ -66,7 +67,8 @@ $sections = [
     ],
     'mail' => [
         'title' => 'Почта (письма по заявкам на автотранспорт)',
-        'desc'  => 'Используются при отправке писем о заявках на транспорт. Пустое значение = константы config.php; пароль — переменная окружения SMTP_PASSWORD.',
+        'scope' => 'transport',
+        'desc'  => 'Используются при отправке писем о заявках на транспорт. Пустое значение = константы config.php; пароль — переменная окружения SMTP_PASSWORD. Это общая почта: она же по умолчанию работает для «Графика отпусков» и «Выдачи оборудования», пока там не заданы свои настройки.',
         'fields' => [
             ['key' => 'smtp_host',      'label' => 'Сервер SMTP', 'type' => 'text'],
             ['key' => 'smtp_port',      'label' => 'Порт SMTP',   'type' => 'int', 'min' => 1, 'max' => 65535, 'fallback' => 465],
@@ -75,6 +77,38 @@ $sections = [
             ['key' => 'smtp_from',      'label' => 'Адрес отправителя (From)', 'type' => 'text'],
             ['key' => 'smtp_from_name', 'label' => 'Имя отправителя', 'type' => 'text'],
             ['key' => 'smtp_password',  'label' => 'Пароль SMTP', 'type' => 'password'],
+        ],
+    ],
+    'mail_vac' => [
+        'title' => 'Почта — график отпусков',
+        'scope' => 'vacation',
+        'desc'  => 'Отдельный ящик отправки для уведомлений «Графика отпусков»: согласования руководителей, подтверждения ОК, напоминания об отпуске. Пустое значение = те же настройки, что у почты автотранспорта выше. Тестовое письмо отправляется по УЖЕ СОХРАНЁННЫМ настройкам — сначала нажмите «Сохранить настройки».',
+        'fields' => [
+            ['key' => 'vac_smtp_host',      'label' => 'Сервер SMTP', 'type' => 'text'],
+            ['key' => 'vac_smtp_port',      'label' => 'Порт SMTP',   'type' => 'int', 'min' => 1, 'max' => 65535, 'fallback' => 465],
+            ['key' => 'vac_smtp_secure',    'label' => 'Защита соединения', 'type' => 'select', 'options' => ['', 'ssl', 'tls'],
+             'note' => '«— как у автотранспорта —» наследует общий профиль; выбранный вариант (ssl/tls) фиксируется явно.'],
+            ['key' => 'vac_smtp_user',      'label' => 'Логин отправителя', 'type' => 'text'],
+            ['key' => 'vac_smtp_from',      'label' => 'Адрес отправителя (From)', 'type' => 'text'],
+            ['key' => 'vac_smtp_from_name', 'label' => 'Имя отправителя', 'type' => 'text'],
+            ['key' => 'vac_smtp_password',  'label' => 'Пароль SMTP', 'type' => 'password',
+             'note' => 'Пусто = тот же пароль, что в общих почтовых настройках.'],
+        ],
+    ],
+    'mail_eq' => [
+        'title' => 'Почта — выдача оборудования',
+        'scope' => 'equipment',
+        'desc'  => 'Отдельный ящик отправки для писем «Выдачи оборудования»: о выдаче, возврате и напоминания о неподтверждённой выдаче. Пустое значение = те же настройки, что у почты автотранспорта выше. Тестовое письмо отправляется по УЖЕ СОХРАНЁННЫМ настройкам — сначала нажмите «Сохранить настройки».',
+        'fields' => [
+            ['key' => 'eq_smtp_host',      'label' => 'Сервер SMTP', 'type' => 'text'],
+            ['key' => 'eq_smtp_port',      'label' => 'Порт SMTP',   'type' => 'int', 'min' => 1, 'max' => 65535, 'fallback' => 465],
+            ['key' => 'eq_smtp_secure',    'label' => 'Защита соединения', 'type' => 'select', 'options' => ['', 'ssl', 'tls'],
+             'note' => '«— как у автотранспорта —» наследует общий профиль; выбранный вариант (ssl/tls) фиксируется явно.'],
+            ['key' => 'eq_smtp_user',      'label' => 'Логин отправителя', 'type' => 'text'],
+            ['key' => 'eq_smtp_from',      'label' => 'Адрес отправителя (From)', 'type' => 'text'],
+            ['key' => 'eq_smtp_from_name', 'label' => 'Имя отправителя', 'type' => 'text'],
+            ['key' => 'eq_smtp_password',  'label' => 'Пароль SMTP', 'type' => 'password',
+             'note' => 'Пусто = тот же пароль, что в общих почтовых настройках.'],
         ],
     ],
     'misc' => [
@@ -167,6 +201,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (Throwable $e) {
             $messages[] = ['t' => 'err', 'm' => 'Ошибка проверки LDAP: ' . ha($e->getMessage())];
         }
+    } elseif (strpos($action, 'test_mail_') === 0) {
+        // v51: тестовая отправка почтового профиля (transport | vacation | equipment)
+        $scope  = substr($action, strlen('test_mail_'));
+        $titles = ['transport' => 'автотранспорт', 'vacation' => 'график отпусков', 'equipment' => 'выдача оборудования'];
+        if (!isset($titles[$scope])) {
+            $messages[] = ['t' => 'err', 'm' => 'Неизвестный почтовый профиль.'];
+        } else {
+            $to = trim((string)($_POST['test_to_' . $scope] ?? ''));
+            try {
+                $res = mail_profile_test($scope, $to);
+                $messages[] = [
+                    't' => $res['ok'] ? 'ok' : 'err',
+                    'm' => 'Почта («' . $titles[$scope] . '»): ' . ha($res['msg']),
+                ];
+            } catch (Throwable $e) {
+                $messages[] = ['t' => 'err', 'm' => 'Ошибка тестовой отправки: ' . ha($e->getMessage())];
+            }
+        }
     }
 }
 
@@ -175,6 +227,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
  */
 $ldapEffective = portal_ldap_config();
 $smtpEffective = portal_smtp_config();
+$vacEffective  = mail_profile('vacation');  // v51
+$eqEffective   = mail_profile('equipment'); // v51
 $maxFallback   = [];
 try {
     $maxFallback = maxTransportConfig();
@@ -194,6 +248,19 @@ $fieldValue = function (array $field) use ($ldapEffective, $smtpEffective, $maxF
         case 'smtp_user':     return $smtpEffective['user'];
         case 'smtp_from':     return $smtpEffective['from'];
         case 'smtp_from_name':return $smtpEffective['from_name'];
+        // v51: почтовые профили отпусков и оборудования — показываем эффективные значения
+        case 'vac_smtp_host':      return (string)$vacEffective['host'];
+        case 'vac_smtp_port':      return (string)$vacEffective['port'];
+        case 'vac_smtp_secure':    return (string)$vacEffective['secure'];
+        case 'vac_smtp_user':      return (string)$vacEffective['user'];
+        case 'vac_smtp_from':      return (string)$vacEffective['from'];
+        case 'vac_smtp_from_name': return (string)$vacEffective['from_name'];
+        case 'eq_smtp_host':      return (string)$eqEffective['host'];
+        case 'eq_smtp_port':      return (string)$eqEffective['port'];
+        case 'eq_smtp_secure':    return (string)$eqEffective['secure'];
+        case 'eq_smtp_user':      return (string)$eqEffective['user'];
+        case 'eq_smtp_from':      return (string)$eqEffective['from'];
+        case 'eq_smtp_from_name': return (string)$eqEffective['from_name'];
         case 'max_base_url':  return (string)($maxFallback['base_url'] ?? '');
         case 'max_connect_timeout': return (string)($maxFallback['connect_timeout'] ?? 3);
         case 'max_timeout':   return (string)($maxFallback['timeout'] ?? 7);
@@ -310,7 +377,11 @@ $csrf = csrf_token();
                         <?php elseif ($field['type'] === 'select'): ?>
                             <select id="f-<?= ha($key) ?>" name="<?= ha($key) ?>">
                                 <?php foreach ($field['options'] as $opt): ?>
-                                    <option value="<?= ha($opt) ?>" <?= $val === $opt ? 'selected' : '' ?>><?= ha($opt) ?></option>
+                                    <option value="<?= ha($opt) ?>" <?= $val === $opt ? 'selected' : '' ?>><?=
+                                        $opt === ''
+                                            ? (strpos($key, 'smtp_') === 0 ? '— как в config.php —' : '— как у автотранспорта —')
+                                            : ha($opt)
+                                    ?></option>
                                 <?php endforeach; ?>
                             </select>
                         <?php else: ?>
@@ -323,6 +394,14 @@ $csrf = csrf_token();
                 <?php endforeach; ?>
                 <?php if ($section['title'] === 'LDAP и домен'): ?>
                     <button type="submit" name="action" value="test_ldap" class="ghost">Проверить LDAP-подключение</button>
+                <?php endif; ?>
+                <?php if (!empty($section['scope'])): // v51: тестовая отправка почты ?>
+                    <label for="test-to-<?= ha($section['scope']) ?>" style="margin-top:16px;">Адрес для тестового письма</label>
+                    <input type="text" id="test-to-<?= ha($section['scope']) ?>" name="test_to_<?= ha($section['scope']) ?>"
+                           placeholder="напр. ivanov@krasnadzor.ru">
+                    <button type="submit" name="action" value="test_mail_<?= ha($section['scope']) ?>" class="ghost">
+                        Отправить тестовое письмо</button>
+                    <div class="note">Письмо уйдёт с уже сохранёнными настройками — сначала «Сохранить настройки», затем тест.</div>
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>

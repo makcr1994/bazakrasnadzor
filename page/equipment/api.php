@@ -27,6 +27,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
 require_once __DIR__ . '/../../auth.php';
 require_once __DIR__ . '/../../config.php';
 require_once __DIR__ . '/../../lib/equipment.php';
+require_once __DIR__ . '/../../lib/mail_profiles.php'; // v51
 
 secure_session_start();
 
@@ -90,23 +91,17 @@ if ($action === 'state') {
     $out = ['ok' => true, 'is_admin' => $isAdmin, 'csrf' => csrf_token()];
 
     /* Мой кабинет */
-    $sessionEmail = (string)($currentUser['email'] ?? '');
     $st = $pdo->prepare(
         "SELECT ei.id, ei.status, ei.issued_date, ei.confirmed_at, ei.rejected_at, ei.returned_at,
-                ei.reject_reason, ei.issued_by_fio, ei.employee_login,
+                ei.reject_reason, ei.issued_by_fio,
                 i.id AS item_id, i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE ei.status IN ('pending','confirmed')
+         WHERE ei.employee_login = ? AND ei.status IN ('pending','confirmed')
          ORDER BY ei.id DESC"
     );
-    $st->execute();
-    $mine = [];
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        if (eq_issue_is_mine($r, $currentLogin, $sessionEmail)) {
-            $mine[] = $r;
-        }
-    }
+    $st->execute([$currentLogin]);
+    $mine = $st->fetchAll(PDO::FETCH_ASSOC);
 
     $pending = [];
     $confirmed = [];
@@ -128,18 +123,12 @@ if ($action === 'state') {
                 i.category, i.model, i.inventory_no
          FROM equipment_issues ei
          JOIN equipment_items i ON i.id = ei.item_id
-         WHERE ei.status IN ('rejected','returned')
+         WHERE ei.employee_login = ? AND ei.status IN ('rejected','returned')
          ORDER BY COALESCE(ei.returned_at, ei.rejected_at) DESC, ei.id DESC
-         LIMIT 200"
+         LIMIT 50"
     );
-    $st->execute();
-    $hist = [];
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        if (eq_issue_is_mine($r, $currentLogin, $sessionEmail)) {
-            $hist[] = $r;
-        }
-    }
-    $out['history'] = array_slice($hist, 0, 50);
+    $st->execute([$currentLogin]);
+    $out['history'] = $st->fetchAll(PDO::FETCH_ASSOC);
 
     if ($isAdmin) {
         /* Сводка по категориям — одним запросом */
@@ -255,20 +244,13 @@ if ($action === 'catalog') {
     $offset = max(0, eq_i($payload, 'offset'));
     $q = eq_s($payload, 'q');
     $status = eq_s($payload, 'status');
-    $category = eq_s($payload, 'category');
 
     $where = ['i.deleted_at IS NULL'];
     $params = [];
-    if ($category !== '') {
-        $where[] = 'i.category = ?';
-        $params[] = $category;
-    }
     if ($q !== '') {
         $where[] = "(i.category LIKE ? OR i.model LIKE ? OR i.inventory_no LIKE ?)";
         $like = '%' . $q . '%';
-        $params[] = $like;
-        $params[] = $like;
-        $params[] = $like;
+        $params = [$like, $like, $like];
     }
     $join = '';
     if ($status === 'in_stock') {
@@ -290,7 +272,7 @@ if ($action === 'catalog') {
 
     $st = $pdo->prepare(
         "SELECT i.id, i.category, i.model, i.inventory_no, i.created_at, i.updated_at,
-                ei.id AS issue_id, ei.status AS issue_status, ei.employee_fio AS holder "
+                ei.status AS issue_status, ei.employee_fio AS holder "
         . $sql . " ORDER BY i.category, i.model, i.inventory_no, i.id LIMIT 10 OFFSET " . (int)$offset
     );
     $st->execute($params);
@@ -339,8 +321,7 @@ if ($action === 'issue') {
     $category = eq_s($payload, 'category');
     $model = eq_s($payload, 'model');
     $itemId = eq_i($payload, 'item_id');
-    $empLoginRaw = eq_s($payload, 'employee_login');
-    $empLogin = eq_norm_login($empLoginRaw);
+    $empLogin = mb_strtolower(eq_s($payload, 'employee_login'), 'UTF-8');
     $date = equipment_valid_date(eq_s($payload, 'issued_date'));
     $issuedDate = $date ?: equipment_today();
 
@@ -351,11 +332,8 @@ if ($action === 'issue') {
         eq_res(400, ['ok' => false, 'message' => 'Выберите сотрудника.']);
     }
 
-    /* Сотрудник из справочника: точное совпадение, затем нормализованное */
-    $emp = equipment_employee_by_login($empLoginRaw);
-    if (!$emp && $empLogin !== $empLoginRaw) {
-        $emp = equipment_employee_by_login($empLogin);
-    }
+    /* Сотрудник из справочника */
+    $emp = equipment_employee_by_login($empLogin);
     if (!$emp) {
         eq_res(400, ['ok' => false, 'message' => 'Сотрудник не найден в справочнике (возможно, неактивен).']);
     }
@@ -419,7 +397,8 @@ if ($action === 'issue') {
     $label = eq_item_label($item);
     $ok = false;
     if ($issue['employee_email'] !== '') {
-        $ok = equipment_mail_issue(portal_smtp_config(), $issue, $label, $myFio);
+        $ok = equipment_mail_issue(mail_profile('equipment'), // v51: профиль «Выдачи оборудования»
+            $issue, $label, $myFio);
     }
     equipment_log_notify($pdo, $issueId, 'issue', $currentLogin, $ok);
 
@@ -442,7 +421,7 @@ if ($action === 'confirm' || $action === 'reject') {
         if (!$issue) {
             throw new RuntimeException('Запись не найдена.');
         }
-        if (!eq_issue_is_mine($issue, $currentLogin, (string)($currentUser['email'] ?? ''))) {
+        if (mb_strtolower((string)$issue['employee_login'], 'UTF-8') !== $currentLogin) {
             throw new RuntimeException('Подтвердить может только сам сотрудник.');
         }
         if ($issue['status'] !== 'pending') {
@@ -513,7 +492,8 @@ if ($action === 'return') {
     $label = eq_item_label($issue);
     $ok = false;
     if ($email !== '') {
-        $ok = equipment_mail_return(portal_smtp_config(), ['employee_email' => $email, 'employee_fio' => $issue['employee_fio']], $label);
+        $ok = equipment_mail_return(mail_profile('equipment'), // v51: профиль «Выдачи оборудования»
+            ['employee_email' => $email, 'employee_fio' => $issue['employee_fio']], $label);
     }
     equipment_log_notify($pdo, $issueId, 'return', $currentLogin, $ok);
 
@@ -543,7 +523,8 @@ if ($action === 'remind') {
         eq_res(400, ['ok' => false, 'message' => 'У сотрудника нет e-mail в справочнике.']);
     }
     $label = eq_item_label($issue);
-    $ok = equipment_mail_remind(portal_smtp_config(), ['employee_email' => $email, 'employee_fio' => $issue['employee_fio']], $label);
+    $ok = equipment_mail_remind(mail_profile('equipment'), // v51: профиль «Выдачи оборудования»
+        ['employee_email' => $email, 'employee_fio' => $issue['employee_fio']], $label);
     equipment_log_notify($pdo, $issueId, 'remind', $currentLogin, $ok);
 
     eq_res(200, ['ok' => true, 'message' => $ok ? 'Напоминание отправлено.' : 'SMTP не принял письмо — повторите позже (см. лог).']);
@@ -567,20 +548,16 @@ if ($action === 'set_inventory') {
         $st = $pdo->prepare(
             "SELECT i.*, (SELECT ei.id FROM equipment_issues ei
                           WHERE ei.item_id = i.id AND ei.status IN ('pending','confirmed')
-                          LIMIT 1) AS active_issue_id
+                            AND ei.employee_login = ?
+                          LIMIT 1) AS my_issue_id
              FROM equipment_items i WHERE i.id = ? AND i.deleted_at IS NULL FOR UPDATE"
         );
-        $st->execute([$itemId]);
+        $st->execute([$currentLogin, $itemId]);
         $item = $st->fetch(PDO::FETCH_ASSOC);
         if (!$item) {
             throw new RuntimeException('Единица не найдена.');
         }
-        if (empty($item['active_issue_id'])) {
-            throw new RuntimeException('Это оборудование не числится за вами.');
-        }
-        $stOwner = $pdo->prepare('SELECT employee_login FROM equipment_issues WHERE id = ?');
-        $stOwner->execute([(int)$item['active_issue_id']]);
-        if (!eq_issue_is_mine(['employee_login' => (string)$stOwner->fetchColumn()], $currentLogin, (string)($currentUser['email'] ?? ''))) {
+        if (!$item['my_issue_id']) {
             throw new RuntimeException('Это оборудование не числится за вами.');
         }
         if (!empty($item['inventory_no'])) {
@@ -697,6 +674,9 @@ if ($action === 'item_edit') {
         }
         if ($issued && $category !== (string)$item['category']) {
             throw new RuntimeException('У выданной единицы нельзя менять тип (сначала верните её на склад).');
+        }
+        if ($issued && $inv !== '' && $inv !== (string)$item['inventory_no']) {
+            throw new RuntimeException('У выданной единицы нельзя менять инвентарный № (сначала верните её на склад).');
         }
         if ($inv !== '') {
             $st2 = $pdo->prepare(

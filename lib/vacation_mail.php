@@ -33,6 +33,7 @@ if (!defined('VAC_PORTAL_URL')) {
 }
 
 require_once __DIR__ . '/site_settings.php';
+require_once __DIR__ . '/mail_profiles.php';
 
 /* ---------- Вспомогательные функции (префикс vacm_ — не пересекаются с кроном) ---------- */
 
@@ -88,7 +89,7 @@ function vac_mail_send(string $to, string $toName, string $subject, string $html
     require_once __DIR__ . '/../PHPMailer-master/src/SMTP.php';
 
     try {
-        $smtp = portal_smtp_config();
+        $smtp = mail_profile('vacation'); // v51: отдельный почтовый профиль «Графика отпусков»
         if ($smtp['host'] === '' || $to === '') {
             return false;
         }

@@ -32,6 +32,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/site_settings.php';
+require_once __DIR__ . '/../lib/vacation_mail.php';
 
 date_default_timezone_set('Asia/Krasnoyarsk');
 
@@ -47,6 +48,19 @@ foreach ($argvList as $a) {
     }
 }
 
+try {
+    $pdo = db('test');
+} catch (Throwable $e) {
+    fwrite(STDERR, 'БД недоступна: ' . $e->getMessage() . "\n");
+    exit(1);
+}
+
+/* ---------- Доставка накопленных уведомлений согласования (v49) ---------- */
+$flush = vac_flush_notifications($pdo, !$DRY_RUN);
+echo 'Очередь писем согласования: отправлено ' . $flush['sent'] . ', ошибок ' . $flush['failed']
+    . ', просрочено (старше 14 дней) ' . $flush['expired'] . ', осталось в очереди ' . $flush['remaining']
+    . ($DRY_RUN ? ' (dry-run: отправка не выполнялась)' : '') . "\n";
+
 /* ---------- Дни напоминаний ---------- */
 $days = [];
 foreach ([site_settings_int('vac_remind_days_1', 30), site_settings_int('vac_remind_days_2', 10)] as $d) {
@@ -59,13 +73,6 @@ sort($days);
 if (!$days) {
     echo "Напоминания отключены (настройки vac_remind_days_1/2 не заданы или нулевые).\n";
     exit(0);
-}
-
-try {
-    $pdo = db('test');
-} catch (Throwable $e) {
-    fwrite(STDERR, 'БД недоступна: ' . $e->getMessage() . "\n");
-    exit(1);
 }
 
 /* ---------- Утилиты ---------- */

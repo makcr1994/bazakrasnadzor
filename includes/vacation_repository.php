@@ -7,6 +7,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../lib/vacation_mail.php';
+
 final class VacationRepository
 {
     /** Палитра цветов сотрудников — детерминированная по id. */
@@ -364,6 +366,8 @@ final class VacationRepository
                  WHERE id = ?"
             )->execute([$requestId]);
             $this->logNotification($employeeId, 'unpaid_submitted', 'email', 'Заявка на отпуск без сохранения зарплаты отправлена на согласование', null);
+            $this->notifyManagersOfSubmission($employeeId, $year, $requestId, true,
+                'unpaid_submitted', 'Требуется согласование отпуска без сохранения зарплаты');
             return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days, 'unpaid' => true];
         }
 
@@ -382,6 +386,8 @@ final class VacationRepository
                  WHERE id = ?"
             )->execute([$requestId]);
             $this->logNotification($employeeId, 'interval_added', 'email', 'Добавление периода в утверждённый график', null);
+            $this->notifyManagersOfSubmission($employeeId, $year, $requestId, $unpaid,
+                'interval_added', 'Добавление периода в утверждённый график — требуется согласование');
             return ['ok' => true, 'interval_id' => (int)$this->db->lastInsertId(), 'days' => $days, 'resubmitted' => true];
         }
 
@@ -391,6 +397,8 @@ final class VacationRepository
                     updated_at = CURRENT_TIMESTAMP WHERE id = ?"
             )->execute([$requestId]);
             $this->logNotification($employeeId, 'transfer_requested', 'email', 'Запрос на перенос отпуска', null);
+            $this->notifyManagersOfSubmission($employeeId, $year, $requestId, $unpaid,
+                'transfer_requested', 'Запрос на перенос отпуска — требуется согласование');
             return [
                 'ok' => true,
                 'interval_id' => (int)$this->db->lastInsertId(),
@@ -483,6 +491,8 @@ final class VacationRepository
                  WHERE id = ?"
             )->execute([(int)$req['id']]);
             $this->logNotification($employeeId, 'interval_replaced', 'email', 'Изменение периода отпуска', null);
+            $this->notifyManagersOfSubmission($employeeId, $year, (int)$req['id'], $unpaid,
+                'interval_replaced', 'Изменение периода отпуска — требуется согласование');
             return ['ok' => true, 'days' => $days, 'resubmitted' => true];
         }
 
@@ -490,8 +500,11 @@ final class VacationRepository
             "UPDATE vacation_requests SET status = 'transfer_pending', reviewed_by = NULL, reviewed_at = NULL,
                 updated_at = CURRENT_TIMESTAMP WHERE id = ?"
         )->execute([(int)$req['id']]);
-        $this->logNotification($employeeId, $unpaid ? 'unpaid_replaced' : 'transfer_requested', 'email',
-            $unpaid ? 'Изменение периода отпуска без сохранения зарплаты' : 'Запрос на перенос отпуска', null);
+        $logType = $unpaid ? 'unpaid_replaced' : 'transfer_requested';
+        $logSubject = $unpaid ? 'Изменение периода отпуска без сохранения зарплаты' : 'Запрос на перенос отпуска';
+        $this->logNotification($employeeId, $logType, 'email', $logSubject, null);
+        $this->notifyManagersOfSubmission($employeeId, $year, (int)$req['id'], $unpaid,
+            $logType, $logSubject . ' — требуется согласование');
         return ['ok' => true, 'days' => $days, 'resubmitted' => true, 'transfer' => !$unpaid];
     }
 
@@ -519,6 +532,8 @@ final class VacationRepository
         )->execute([(int)$req['id']]);
         $this->logNotification($employeeId, 'interval_cancelled', 'email',
             $unpaid ? 'Отзыв периода отпуска без сохранения зарплаты' : 'Отзыв периода отпуска', null);
+        $this->notifyManagersOfSubmission($employeeId, $year, (int)$req['id'], $unpaid,
+            'interval_cancelled', 'Отзыв периода отпуска — требуется согласование');
         return ['ok' => true];
     }
 
@@ -574,6 +589,8 @@ final class VacationRepository
              WHERE id = ?'
         )->execute([(int)$req['id']]);
         $this->logNotification($employeeId, 'request_submitted', 'email', 'График отправлен на согласование', null);
+        $this->notifyManagersOfSubmission($employeeId, $year, (int)$req['id'], $unpaid,
+            'request_submitted', 'Требуется согласование графика отпусков на ' . $year . ' год');
         return ['ok' => true];
     }
 
@@ -599,7 +616,12 @@ final class VacationRepository
                 "UPDATE vacation_requests SET status = 'hr_review', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
                     updated_at = CURRENT_TIMESTAMP WHERE id = ?"
             )->execute([$managerLogin, (int)$req['id']]);
-            $this->logNotification($employeeId, 'transfer_approved_by_manager', 'email', 'Перенос согласован руководителем', null);
+            $this->notifyEmployee($employeeId, 'transfer_approved_by_manager', 'Перенос согласован руководителем',
+                'Руководитель согласовал изменение ваших периодов отпуска. Периоды переданы в отдел кадров для подтверждения.',
+                (int)$req['id']);
+            $this->notifyHr($employeeId, (int)$req['id'], 'transfer_to_hr',
+                'Требуется подтверждение переноса отпуска',
+                'Руководитель согласовал перенос периодов. Подтвердите их во вкладке «Отдел кадров».');
             return ['ok' => true, 'transfer' => true];
         }
         if ((int)($req['is_unpaid'] ?? 0) === 1) {
@@ -608,14 +630,27 @@ final class VacationRepository
                 "UPDATE vacation_requests SET status = 'hr_review', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
                     updated_at = CURRENT_TIMESTAMP WHERE id = ?"
             )->execute([$managerLogin, (int)$req['id']]);
-            $this->logNotification($employeeId, 'unpaid_approved_by_manager', 'email', 'Отпуск без сохранения зарплаты согласован руководителем', null);
+            $this->notifyEmployee($employeeId, 'unpaid_approved_by_manager',
+                'Отпуск без сохранения зарплаты согласован руководителем',
+                'Руководитель согласовал ваш отпуск без сохранения зарплаты. Заявка передана в отдел кадров для подтверждения.',
+                (int)$req['id']);
+            $this->notifyHr($employeeId, (int)$req['id'], 'unpaid_to_hr',
+                'Требуется подтверждение отпуска без сохранения зарплаты',
+                'Руководитель согласовал отпуск без сохранения зарплаты. Подтвердите его во вкладке «Отдел кадров».');
             return ['ok' => true, 'unpaid' => true];
         }
         $this->db->prepare(
             'UPDATE vacation_requests SET status = \'approved\', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP WHERE id = ?'
         )->execute([$managerLogin, (int)$req['id']]);
-        $this->logNotification($employeeId, 'request_approved', 'email', 'График отпусков утверждён', null);
+        $this->notifyEmployee($employeeId, 'request_approved', 'График отпусков утверждён',
+            'Руководитель утвердил ваш график отпусков. Периоды внесены в сводный график.',
+            (int)$req['id'],
+            'Если отпуск необходимо перенести — заявление подаётся <strong>не позднее чем за 14 дней до его начала</strong>, иначе оплата отпускных не будет произведена до начала отпуска.');
+        $emp2 = $this->employeeById($employeeId);
+        $this->notifyHr($employeeId, (int)$req['id'], 'request_approved',
+            'Утверждён график отпусков: ' . (string)($emp2['full_name'] ?? ''),
+            'Руководитель утвердил график отпусков. Периоды добавлены в сводный график.');
         return ['ok' => true];
     }
 
@@ -633,7 +668,11 @@ final class VacationRepository
             'UPDATE vacation_requests SET status = \'returned\', manager_comment = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP WHERE id = ?'
         )->execute([$comment, $managerLogin, (int)$req['id']]);
-        $this->logNotification($employeeId, 'request_returned', 'email', 'График возвращён на доработку', $comment);
+        $emp3 = $this->employeeById($employeeId);
+        $intro = 'Руководитель вернул ваш график отпусков на доработку.';
+        $extra = 'Комментарий руководителя: <strong>«' . nl2br(htmlspecialchars($comment, ENT_QUOTES, 'UTF-8')) . '»</strong>';
+        $this->notifyEmployee($employeeId, 'request_returned', 'График отпусков возвращён на доработку',
+            $intro, (int)$req['id'], $extra, 'Исправьте периоды и отправьте график на согласование повторно.');
         return ['ok' => true];
     }
 
@@ -775,7 +814,10 @@ final class VacationRepository
         if ($stmt->rowCount() === 0) {
             return ['ok' => false, 'message' => 'Заявка уже обработана или не требует подтверждения.'];
         }
-        $this->logNotification((int)$row['employee_id'], 'transfer_approved_by_hr', 'email', 'Перенос отпуска подтверждён отделом кадров', null);
+        $this->notifyEmployee((int)$row['employee_id'], 'transfer_approved_by_hr',
+            'Перенос отпуска подтверждён отделом кадров',
+            'Отдел кадров подтвердил изменение ваших периодов отпуска.',
+            (int)$requestId);
         return ['ok' => true];
     }
 
@@ -796,7 +838,13 @@ final class VacationRepository
         if ($stmt2->rowCount() === 0) {
             return ['ok' => false, 'message' => 'Заявка уже обработана или не требует подтверждения.'];
         }
-        $this->logNotification((int)$row['employee_id'], 'transfer_returned_by_hr', 'email', 'Перенос отпуска возвращён отделом кадров', null);
+        $extra = $comment !== ''
+            ? 'Комментарий отдела кадров: <strong>«' . nl2br(htmlspecialchars($comment, ENT_QUOTES, 'UTF-8')) . '»</strong>'
+            : '';
+        $this->notifyEmployee((int)$row['employee_id'], 'transfer_returned_by_hr',
+            'Перенос отпуска возвращён отделом кадров',
+            'Отдел кадров вернул заявку на изменение периодов отпуска.',
+            (int)$requestId, $extra);
         return ['ok' => true];
     }
 
@@ -1102,8 +1150,8 @@ final class VacationRepository
         $emp = $employeeId ? $this->employeeById($employeeId) : null;
         $login = $emp['login'] ?? '';
         $this->db->prepare(
-            'INSERT INTO vacation_notifications (employee_id, recipient_login, type, channel, subject, payload)
-             VALUES (?, ?, ?, ?, ?, ?)'
+            "INSERT INTO vacation_notifications (employee_id, recipient_login, type, channel, subject, payload, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'record')"
         )->execute([$employeeId, $login, $type, $channel, $subject, $payload]);
     }
 
@@ -1177,5 +1225,72 @@ final class VacationRepository
     public function colorFor(int $employeeId): string
     {
         return self::COLORS[$employeeId % count(self::COLORS)];
+    }
+
+    /* ---------- Почтовые уведомления (v49) ---------- */
+
+    /** Письмо одному сотруднику (или запись в журнал без письма, если адреса нет). */
+    private function notifyEmployee(int $employeeId, string $type, string $subject, string $intro,
+                                    ?int $requestId = null, string $extra = '', string $footer = ''): void
+    {
+        $emp = $this->employeeById($employeeId);
+        $periods = $requestId ? $this->intervalsOf($requestId) : [];
+        $html = vac_mail_notification((string)($emp['full_name'] ?? ''), $intro, $periods, $extra !== '' ? $extra : $footer);
+        if ($extra !== '' && $footer !== '') {
+            $html = vac_mail_notification((string)($emp['full_name'] ?? ''), $intro, $periods, $extra . '<br>' . $footer);
+        }
+        $email = $emp ? trim((string)($emp['email'] ?? '')) : '';
+        if ($email === '') {
+            $this->logNotification($employeeId, $type, 'email', $subject, null);
+            return;
+        }
+        vac_notify($this->db, $employeeId, (string)($emp['login'] ?? ''), $type, $subject, $html,
+            $email, (string)($emp['full_name'] ?? ''));
+    }
+
+    /** Письма руководителям: требуется решение по заявке сотрудника. */
+    private function notifyManagersOfSubmission(int $employeeId, int $year, int $requestId, bool $unpaid,
+                                                string $type, string $subjectIntro): void
+    {
+        $emp = $this->employeeById($employeeId);
+        if (!$emp) {
+            return;
+        }
+        $recipients = vac_manager_recipients($this->db, (string)($emp['department'] ?? ''), $employeeId);
+        if (!$recipients) {
+            return;
+        }
+        $periods = $this->intervalsOf($requestId);
+        $intro = 'Сотрудник <strong>' . htmlspecialchars((string)$emp['full_name'], ENT_QUOTES, 'UTF-8') . '</strong>'
+            . ($emp['department'] !== '' ? ' (' . htmlspecialchars((string)$emp['department'], ENT_QUOTES, 'UTF-8') . ')' : '')
+            . ' подал' . ($unpaid ? ' заявку на отпуск без сохранения зарплаты' : ' график отпусков на ' . (int)$year . ' год')
+            . ' — требуется ваше решение: утвердить или вернуть с комментарием.';
+        $note = 'Периоды доступны на вкладке «Согласование» в модуле «График отпусков».';
+        foreach ($recipients as $r) {
+            $html = vac_mail_notification((string)$r['full_name'], $intro, $periods, $note);
+            vac_notify($this->db, $employeeId, (string)$r['login'], $type,
+                $subjectIntro . ' — ' . $emp['full_name'], $html,
+                (string)$r['email'], (string)$r['full_name']);
+        }
+    }
+
+    /** Письма ответственным в отделе кадров. */
+    private function notifyHr(int $employeeId, ?int $requestId, string $type, string $subject, string $intro): void
+    {
+        $recipients = vac_hr_recipients($this->db);
+        if (!$recipients) {
+            return;
+        }
+        $emp = $this->employeeById($employeeId);
+        $periods = $requestId ? $this->intervalsOf($requestId) : [];
+        $who = $emp ? ' (' . htmlspecialchars((string)$emp['full_name'], ENT_QUOTES, 'UTF-8') . ', '
+            . htmlspecialchars((string)($emp['department'] ?? ''), ENT_QUOTES, 'UTF-8') . ')' : '';
+        foreach ($recipients as $r) {
+            $html = vac_mail_notification((string)$r['full_name'], $intro . $who, $periods,
+                'Подтверждение — во вкладке «Отдел кадров» модуля «График отпусков».');
+            vac_notify($this->db, $employeeId, (string)($r['login'] ?? ''), $type,
+                $subject . ($emp ? ' — ' . $emp['full_name'] : ''), $html,
+                (string)$r['email'], (string)$r['full_name']);
+        }
     }
 }

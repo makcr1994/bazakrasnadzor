@@ -1666,11 +1666,11 @@
                 side.appendChild(el('div', 'mgr-side-title', 'Легенда · фильтр сотрудников'));
                 side.appendChild(bar);
                 side.appendChild(legendBox);
-                main.appendChild(cal);
-                main.appendChild(info);
                 layout.appendChild(side);
                 layout.appendChild(main);
                 calCard.insertBefore(layout, cal);
+                main.appendChild(cal);
+                main.appendChild(info);
                 legendCard.parentNode.removeChild(legendCard);
             }
         }

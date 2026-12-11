@@ -346,3 +346,15 @@ a.vac-btn { text-decoration: none; display: inline-block; }
     font-weight: 600;
 }
 .vac-day.vac-unpaid { outline: 2px dashed var(--accent-light); outline-offset: -2px; }
+
+/* ---------- v50: сводный график — фильтр сотрудников и легенда слева ---------- */
+.mgr-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.mgr-main { min-width: 0; }
+.mgr-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mgr-side-title { font-weight: 600; color: var(--text-body); font-size: .95rem; }
+.mgr-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: .85rem; }
+.mgr-side .vac-legend { max-height: 66vh; overflow-y: auto; padding-right: 2px; }
+.vac-legend-item.is-picked { cursor: pointer; }
+.vac-legend-item.is-selected { background: rgba(145, 175, 247, .12); box-shadow: inset 3px 0 0 #91aff7; }
+.mgr-legend-check { flex-shrink: 0; margin-top: 3px; accent-color: #91aff7; cursor: pointer; }
+@media (max-width: 1100px) { .mgr-layout { grid-template-columns: 1fr; } .mgr-main { order: -1; } }

@@ -8,6 +8,7 @@
     var MANAGER = null;
     var HR = null;
     var ADMIN = null;
+    var MGR_FILTER = {}; // сводный график: employee_id -> true; пусто = показывать всех
 
     var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
     var WD = ['пн','вт','ср','чт','пт','сб','вс'];
@@ -629,14 +630,8 @@
             tb.appendChild(tr);
         });
 
-        // сводный календарь
-        var colors = {};
-        // цвета по id детерминированы — считаем сами
-        d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
-        renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], d.intervals, colors, {
-            solidColors: true,
-            onDate: function (iso, evt) { mgrOnDate(iso, evt); }
-        });
+        // сводный календарь (v50: учитывает выбор сотрудников в легенде)
+        mgrRenderCalendar();
 
         renderMgrLegend(d);
         renderGroups(d);
@@ -644,7 +639,7 @@
 
     function mgrOnDate(iso, evt) {
         var d = MANAGER;
-        var busy = (d.intervals || []).filter(function (iv) { return iv.start_date <= iso && iv.end_date >= iso; });
+        var busy = mgrVisibleIntervals().filter(function (iv) { return iv.start_date <= iso && iv.end_date >= iso; });
         var label = iso.split('-').reverse().join('.');
         var text;
         if (!busy.length) {
@@ -676,6 +671,66 @@
         setTimeout(function () { tip.remove(); }, 6000);
     }
 
+    /* ---------- v50: фильтр сотрудников на сводном графике ---------- */
+
+    function mgrFilterCount() {
+        var n = 0;
+        for (var k in MGR_FILTER) { if (MGR_FILTER.hasOwnProperty(k)) n++; }
+        return n;
+    }
+
+    function mgrVisibleIntervals() {
+        var d = MANAGER;
+        var ivs = (d && d.intervals) || [];
+        if (!mgrFilterCount()) return ivs;
+        return ivs.filter(function (iv) { return MGR_FILTER[String(iv.employee_id)]; });
+    }
+
+    function mgrRenderCalendar() {
+        var d = MANAGER;
+        var colors = {};
+        // цвета по id детерминированы — считаем сами
+        d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
+        renderYear($('#mgrCalendar'), d.year, holidaysSetFrom(d.holidays), [], mgrVisibleIntervals(), colors, {
+            solidColors: true,
+            onDate: function (iso, evt) { mgrOnDate(iso, evt); }
+        });
+    }
+
+    function mgrUpdateFilterBar() {
+        var d = MANAGER;
+        var info = $('#mgrFilterInfo');
+        if (!info || !d) return;
+        var n = mgrFilterCount();
+        info.textContent = n
+            ? ('в календаре: ' + n + ' из ' + d.employees.length + ' сотрудников')
+            : ('в календаре: все — ' + d.employees.length);
+        var btn = $('#mgrFilterReset');
+        if (btn) btn.style.display = n ? '' : 'none';
+    }
+
+    function mgrSyncLegendSelection() {
+        $all('#mgrLegend .vac-legend-item').forEach(function (item) {
+            var id = item.getAttribute('data-emp');
+            var sel = !!id && !!MGR_FILTER[id];
+            item.classList.toggle('is-selected', sel);
+            var c = item.querySelector('.mgr-legend-check');
+            if (c) c.checked = sel;
+        });
+    }
+
+    function mgrApplyFilter() {
+        if (!MANAGER) return;
+        mgrRenderCalendar();
+        mgrSyncLegendSelection();
+        mgrUpdateFilterBar();
+    }
+
+    function mgrToggleFilter(id) {
+        if (MGR_FILTER[id]) { delete MGR_FILTER[id]; } else { MGR_FILTER[id] = true; }
+        mgrApplyFilter();
+    }
+
     function renderMgrLegend(d) {
         var box = $('#mgrLegend');
         box.innerHTML = '';
@@ -688,9 +743,21 @@
         });
         var list = el('div', 'vac-legend');
         d.employees.forEach(function (e) {
-            var item = el('div', 'vac-legend-item');
+            var item = el('div', 'vac-legend-item is-picked');
+            item.setAttribute('data-emp', String(e.id));
+            item.title = 'Нажмите, чтобы показать в календаре только этого сотрудника';
+            var chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'mgr-legend-check';
+            chk.title = 'Показывать в сводном графике';
+            chk.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                mgrToggleFilter(String(e.id));
+            });
+            item.appendChild(chk);
+            item.addEventListener('click', function () { mgrToggleFilter(String(e.id)); });
             item.appendChild(el('div', 'vac-dot'));
-            item.firstChild.style.background = paletteFor(e.id);
+            item.querySelector('.vac-dot').style.background = paletteFor(e.id);
             var txt = el('div');
             txt.appendChild(el('div', 'vac-legend-name', e.full_name));
             txt.appendChild(el('div', 'vac-legend-dep', e.position || e.department || ''));
@@ -706,6 +773,8 @@
             list.appendChild(item);
         });
         box.appendChild(list);
+        mgrSyncLegendSelection();
+        mgrUpdateFilterBar();
     }
 
     function holidaysSetFrom(list) {
@@ -1570,6 +1639,40 @@
             op.value = 'unpaid';
             op.textContent = 'Заявление на отпуск без сохранения зарплаты';
             tt.appendChild(op);
+        }
+        // v50: сводный график — легенда слева, календарь справа; карточка «Легенда» вливается в карточку графика
+        var cal = $('#mgrCalendar');
+        var legendBox = $('#mgrLegend');
+        var info = $('#mgrDayInfo');
+        if (cal && legendBox && info) {
+            var calCard = cal.closest('.vac-card');
+            var legendCard = legendBox.closest('.vac-card');
+            if (calCard && legendCard) {
+                var hint = calCard.querySelector('.vac-hint');
+                if (hint) hint.textContent = 'легенда слева: выберите сотрудников — в календаре останутся только их дни';
+                var layout = el('div', 'mgr-layout');
+                var side = el('div', 'mgr-side');
+                var main = el('div', 'mgr-main');
+                var bar = el('div', 'mgr-filter-bar');
+                var fi = el('span', 'mgr-filter-info');
+                fi.id = 'mgrFilterInfo';
+                var rst = el('button', 'vac-btn vac-btn-sm', 'Показать всех');
+                rst.id = 'mgrFilterReset';
+                rst.type = 'button';
+                rst.style.display = 'none';
+                rst.addEventListener('click', function () { MGR_FILTER = {}; mgrApplyFilter(); });
+                bar.appendChild(fi);
+                bar.appendChild(rst);
+                side.appendChild(el('div', 'mgr-side-title', 'Легенда · фильтр сотрудников'));
+                side.appendChild(bar);
+                side.appendChild(legendBox);
+                main.appendChild(cal);
+                main.appendChild(info);
+                layout.appendChild(side);
+                layout.appendChild(main);
+                calCard.insertBefore(layout, cal);
+                legendCard.parentNode.removeChild(legendCard);
+            }
         }
     })();
 

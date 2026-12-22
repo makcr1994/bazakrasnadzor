@@ -1,6 +1,9 @@
 #!/bin/bash
 # ============================================================
-# agent_channel.sh v1.3 — канал «Алиса ↔ сервер» для портала baza1
+# agent_channel.sh v1.3.1 — канал «Алиса ↔ сервер» для портала baza1
+#   v1.3.1 (22.12.2026): в PATCH auto — зеркальный push в GitHub
+#   (если есть /etc/baza/github_token: строка 1 = PAT, строка 2 = URL репо);
+#   новая команда GITHUB push|status.
 #   v1.3 (22.12.2026): команды PATCH <имя>.zip [auto] [сообщение] и DEPLOY.
 #   PATCH: канал сам скачивает архив патча с Диска (Алиса-канал/патчи/),
 #   раскладывает файлы по MANIFEST (белый список путей: /opt/baza1-src/,
@@ -354,6 +357,48 @@ PYGL2
   esac
 }
 
+# ---------- GitHub mirror (v1.3.1) ----------
+run_github() {
+  local ARG="$1" SUB REST GHT GH_URL REPO BR GH_HOST GH_OUT
+  if [ ! -r /etc/baza/github_token ]; then
+    note "GitHub: нет /etc/baza/github_token (строка 1 = PAT, строка 2 = URL репо)"
+    return
+  fi
+  GHT="$(head -n1 /etc/baza/github_token | tr -d '[:space:]')"
+  GH_URL="$(sed -n '2p' /etc/baza/github_token | tr -d '[:space:]')"
+  [ -z "$GH_URL" ] && GH_URL="https://github.com/makcr1994/bazakrasnadzor.git"
+  SUB="${ARG%% *}"
+  if [ "$SUB" = "$ARG" ]; then REST=""; else REST="${ARG#* }"; fi
+  case "$SUB" in
+    push)
+      BR="$(git -C /opt/baza1-src rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+      note "--- GitHub: зеркальный push ($BR) ---"
+      GH_HOST="${GH_URL#https://}"
+      GH_OUT="$(git -C /opt/baza1-src push "https://x-access-token:${GHT}@${GH_HOST}" "$BR" 2>&1 || true)"
+      printf '%s\n' "$GH_OUT" | sed "s/${GHT}/[REDACTED]/g" >> "$SUM"
+      ;;
+    status)
+      note "--- GitHub: последние коммиты ---"
+      REPO="${GH_URL#https://github.com/}"; REPO="${REPO%.git}"
+      curl -s -m 20 "https://api.github.com/repos/$REPO/commits?per_page=3" | python3 -c '
+import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    print("  FAIL: нет ответа GitHub"); sys.exit(0)
+if isinstance(data, list):
+    for c in data[:3]:
+        msg = (c.get("commit",{}).get("message") or "").splitlines()
+        print("  %s | %s | %s" % (c.get("sha","")[:8], (c.get("commit",{}).get("committer",{}).get("date") or "")[:19], msg[0][:70] if msg else ""))
+else:
+    print("  FAIL:", data.get("message"))
+' >> "$SUM"
+      ;;
+    *)
+      note "GITHUB: неизвестная подкоманда: $SUB (push|status)";;
+  esac
+}
+
 run_check() {
   case "$1" in
     smoke)  run_smoke ;;
@@ -443,11 +488,20 @@ apply_patch() {
         done < "$TMPX/copied.txt"
         git commit -m "${MSG:-patch from channel}" >> /tmp/patch_git.log 2>&1 || echo "  commit: пусто/ошибка" >> /tmp/patch_git.log
         git push >> /tmp/patch_git.log 2>&1 && echo "  push OK" >> /tmp/patch_git.log || echo "  push FAIL" >> /tmp/patch_git.log
+        if [ -r /etc/baza/github_token ]; then
+          GHT="$(head -n1 /etc/baza/github_token | tr -d '[:space:]')"
+          GH_URL="$(sed -n '2p' /etc/baza/github_token | tr -d '[:space:]')"
+          [ -z "$GH_URL" ] && GH_URL="https://github.com/makcr1994/bazakrasnadzor.git"
+          BR="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+          git push "https://x-access-token:${GHT}@${GH_URL#https://}" "$BR" >> /tmp/patch_git.log 2>&1 && echo "  gh push OK" >> /tmp/patch_git.log || echo "  gh push FAIL" >> /tmp/patch_git.log
+        else
+          echo "  gh: нет /etc/baza/github_token — зеркалирование пропущено" >> /tmp/patch_git.log
+        fi
       else
         echo "  нет файлов в репо — git пропущен" >> /tmp/patch_git.log
       fi
     )
-    sed 's/^/  git: /' /tmp/patch_git.log 2>/dev/null >> "$SUM" || true
+    sed -E 's/^/  git: /; s/ghp_[A-Za-z0-9]+/[REDACTED]/g' /tmp/patch_git.log 2>/dev/null >> "$SUM" || true
     rm -f /tmp/patch_git.log
     if [ -x /opt/baza1-src/scripts/deploy.sh ]; then
       bash /opt/baza1-src/scripts/deploy.sh >> "$SUM" 2>&1 && note "deploy OK" || note "deploy FAIL"
@@ -491,6 +545,9 @@ while IFS= read -r line; do
       ;;
     DEPLOY)
       run_deploy
+      ;;
+    GITHUB)
+      run_github "$ARG"
       ;;
     *)
       note "отклонено: $line (команда не из белого списка)"

@@ -1,19 +1,31 @@
 <?php
+require_once __DIR__ . '/config.php';
 // === ЧАСТЬ 1: PHP-бэкенд (внутри одного файла) ===
 $method = $_SERVER['REQUEST_METHOD'];
 $api = $_GET['api'] ?? '';
 
+// Проверка пароля администратора — НА СЕРВЕРЕ (v55: пароль больше не в исходнике).
+// Пароль задаётся переменной окружения EDIT_PASSWORD (см. config.php).
+if ($api === 'admin_check') {
+    header('Content-Type: application/json; charset=utf-8');
+    if ($method !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['error' => 'Метод не поддерживается'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $p = (string)($input['password'] ?? '');
+    $expected = edit_password();
+    $configured = (strncmp($expected, 'ЗАДАЙТЕ', 7) !== 0);
+    $ok = $configured && $p !== '' && hash_equals($expected, $p);
+    echo json_encode(['ok' => $ok, 'configured' => $configured], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // Если запрос к API
 if ($api === 'data') {
-    // Подключение к базе
-    $host = 'localhost';
-    $dbname = 'excel_app';
-    $username = 'makc';
-    $password = 'Polinom2020';
-
     try {
-        $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $username, $password);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo = db('excel_app');
     } catch (PDOException $e) {
         http_response_code(500);
         header('Content-Type: application/json');
@@ -41,6 +53,12 @@ if ($api === 'data') {
                 echo json_encode(null);
             }
         } elseif ($method === 'POST') {
+            $adm = (string)($_SERVER['HTTP_X_ADMIN_PASSWORD'] ?? '');
+            if ($adm === '' || !hash_equals(edit_password(), $adm)) {
+                http_response_code(403);
+                echo json_encode(['error' => 'Доступ только для администратора'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             $input = json_decode(file_get_contents('php://input'), true);
             if (!isset($input['headers']) || !isset($input['data'])) {
                 http_response_code(400);
@@ -53,6 +71,12 @@ if ($api === 'data') {
             $stmt->execute([$headers_json, $data_json]);
             echo json_encode(['success' => true, 'timestamp' => date('Y-m-d H:i:s')], JSON_UNESCAPED_UNICODE);
         } elseif ($method === 'DELETE') {
+            $adm = (string)($_SERVER['HTTP_X_ADMIN_PASSWORD'] ?? '');
+            if ($adm === '' || !hash_equals(edit_password(), $adm)) {
+                http_response_code(403);
+                echo json_encode(['error' => 'Доступ только для администратора'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             $stmt = $pdo->prepare("DELETE FROM excel_data");
             $stmt->execute();
             echo json_encode(['success' => true, 'message' => 'Все данные удалены'], JSON_UNESCAPED_UNICODE);
@@ -294,19 +318,31 @@ if ($api === 'data') {
             }
         };
 
-        function checkAdminAccess() {
+        let adminPassword = '';
+
+        async function checkAdminAccess() {
             const password = prompt("Введите пароль администратора:");
-            const correctPassword = "admin123";
-
-            if (password === correctPassword) {
-                isAdmin = true;
-                adminPanel.style.display = 'block';
-                adminStatus.textContent = "Вы вошли как администратор.";
-                adminStatus.style.color = "green";
-
-            } else {
-                isAdmin = false;
-                alert("Неверный пароль.");
+            if (!password) return;
+            try {
+                const response = await fetch(API_CONFIG.baseUrl + '?api=admin_check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: password })
+                });
+                const result = await response.json();
+                if (result.ok) {
+                    isAdmin = true;
+                    adminPassword = password;
+                    adminPanel.style.display = 'block';
+                    adminStatus.textContent = "Вы вошли как администратор.";
+                    adminStatus.style.color = "green";
+                } else if (result.configured === false) {
+                    alert("Пароль не настроен на сервере (EDIT_PASSWORD).");
+                } else {
+                    alert("Неверный пароль.");
+                }
+            } catch (e) {
+                alert("Ошибка проверки пароля: " + e.message);
             }
         }
 
@@ -351,7 +387,7 @@ if ($api === 'data') {
                 const dataToSave = { headers, data: excelData };
                 const response = await fetch(API_CONFIG.baseUrl + API_CONFIG.endpoints.saveData, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPassword },
                     body: JSON.stringify(dataToSave)
                 });
                 if (!response.ok) throw new Error(`Ошибка: ${response.status}`);
@@ -374,7 +410,8 @@ if ($api === 'data') {
             try {
                 showSyncStatus('Очистка данных...', 'info');
                 const response = await fetch(API_CONFIG.baseUrl + API_CONFIG.endpoints.deleteData, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: { 'X-Admin-Password': adminPassword }
                 });
 
                 if (!response.ok) {

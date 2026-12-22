@@ -1,6 +1,8 @@
 #!/bin/bash
 # ============================================================
-# agent_channel.sh v1.1 — канал «Алиса ↔ сервер» для портала baza1
+# agent_channel.sh v1.2 — канал «Алиса ↔ сервер» для портала baza1
+#   v1.2 (22.12.2026): команда GITLAB — статусы пайплайнов, коммиты и отчёты
+#   SAST self-hosted GitLab (192.168.70.247) через REST API с PAT-токеном.
 # Транспорт: REST API Яндекса Диска (cloud-api.yandex.net).
 #   v1 ходил через WebDAV, но WebDAV принимает только токены официальных
 #   клиентов Диска; REST API работает с обычными OAuth-токенами с правами
@@ -15,7 +17,8 @@
 #
 # Безопасность:
 #   - Произвольные команды НЕ выполняются: всё вне белого списка
-#     (CHECK smoke|system|logs|git|cron, PAGE <путь>) фиксируется в отчёте
+#     (CHECK smoke|system|logs|git|cron|gitlab, PAGE <путь>,
+#      GITLAB pipelines|pipeline|commits|sast) фиксируется в отчёте
 #     как «отклонено».
 #   - Сервер ходит только НАРУЖУ к Яндексу, входящих портов не открывает.
 #   - Каждый выполненный план остаётся в отчётах — полный аудит.
@@ -24,6 +27,9 @@
 #   sudo mkdir -p /etc/baza
 #   sudo sh -c 'echo ТОКЕН > /etc/baza/yd_token'
 #   sudo chmod 600 /etc/baza/yd_token && sudo chown makc:makc /etc/baza/yd_token
+#   Токен GitLab (PAT root, scope api) — отдельным файлом, не в чате:
+#   sudo sh -c 'echo ТОКЕН > /etc/baza/gitlab_token'
+#   sudo chmod 640 /etc/baza/gitlab_token && sudo chown root:makc /etc/baza/gitlab_token
 #   Крон от makc:
 #   */5 * * * * bash /var/www/html/scripts/agent_channel.sh >> /tmp/agent_channel.log 2>&1
 # ============================================================
@@ -41,6 +47,11 @@ URL_BASE="${URL_BASE:-http://127.0.0.1}"
 HOST_HEADER="${HOST_HEADER:-portal.krasnadzor.local}"
 ERRLOG="${ERRLOG:-/var/log/apache2/mysite-error.log}"
 PHP_INI="${PHP_INI:-/etc/php/7.3/apache2/php.ini}"
+
+GL_TOKEN_FILE="${GL_TOKEN_FILE:-/etc/baza/gitlab_token}"
+GL_URL="${GL_URL:-http://192.168.70.247}"
+GL_PROJECT="${GL_PROJECT:-root%2Fbaza1}"
+GL_TOKEN=""
 
 LOCK="/tmp/agent_channel.lock"
 
@@ -78,8 +89,8 @@ api_upload() {  # $1 = локальный файл, $2 = путь на Диск�
   local UP HREF C
   UP="$(curl -s --max-time 60 -G -H "$AUTH" \
         "$API/v1/disk/resources/upload" \
-        -G --data-urlencode "path=disk:/$2" \
-        -G --data-urlencode "overwrite=true")"
+        --data-urlencode "path=disk:/$2" \
+        --data-urlencode "overwrite=true")"
   HREF="$(printf '%s' "$UP" | href_of)"
   [ -z "$HREF" ] && { echo 000; return 1; }
   curl -s -o /dev/null -w '%{http_code}' --max-time 120 \
@@ -90,7 +101,7 @@ api_download() {  # $1 = путь на Диске, $2 = локальный фа�
   local RESP HREF
   RESP="$(curl -s --max-time 60 -H "$AUTH" \
           "$API/v1/disk/resources/download" \
-          -G --data-urlencode "path=disk:/$1")"
+          --data-urlencode "path=disk:/$1")"
   HREF="$(printf '%s' "$RESP" | href_of)"
   if [ -z "$HREF" ]; then
     if printf '%s' "$RESP" | grep -q '"error"'; then
@@ -98,18 +109,18 @@ api_download() {  # $1 = путь на Диске, $2 = локальный фа�
     fi
     return 1
   fi
-  curl -s -o "$2" -w '%{http_code}' --max-time 60 -L "$HREF"
+  curl -s -o "$2" -w '%{http_code}' --max-time 60 "$HREF"
 }
 
 api_delete() {  # $1 = путь на Диске
   curl -s -o /dev/null -X DELETE -H "$AUTH" \
-       "$API/v1/disk/resources" -G --data-urlencode "path=disk:/$1"
+       "$API/v1/disk/resources" --data-urlencode "path=disk:/$1"
 }
 
 ensure_dirs() {
   for d in "$FOLDER" "$FOLDER/задания" "$REPORT_DIR"; do
     curl -s -o /dev/null -X PUT -H "$AUTH" \
-         "$API/v1/disk/resources" -G --data-urlencode "path=disk:/$d"
+         "$API/v1/disk/resources" --data-urlencode "path=disk:/$d"
   done
 }
 
@@ -197,6 +208,145 @@ run_cron() {
   crontab -l 2>/dev/null | grep -v '^#' | grep -v '^$' >> "$SUM" || note "crontab пуст"
 }
 
+
+# ---------- GitLab (v1.2) ----------
+gl_api() {  # $1 = путь после projects/<id>/, $2 = файл вывода (необязательно)
+  if [ -n "${2:-}" ]; then
+    curl -s --max-time 30 -H "PRIVATE-TOKEN: $GL_TOKEN" \
+         "$GL_URL/api/v4/projects/$GL_PROJECT/$1" -o "$2"
+  else
+    curl -s --max-time 30 -H "PRIVATE-TOKEN: $GL_TOKEN" \
+         "$GL_URL/api/v4/projects/$GL_PROJECT/$1"
+  fi
+}
+
+gl_fmt_pipelines() {
+  python3 -c '
+import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    print("  FAIL: невалидный ответ GitLab"); sys.exit(0)
+if not isinstance(data,list):
+    print("  FAIL: неожиданный ответ GitLab"); sys.exit(0)
+if not data:
+    print("  (пайплайнов нет)")
+for p in data:
+    print("  #%s | %s | %s | %s | %s" % (
+        p.get("id"), p.get("ref"), (p.get("sha") or "")[:8],
+        p.get("status"), (p.get("created_at") or "")[:19]))
+'
+}
+
+gl_fmt_jobs() {
+  python3 -c '
+import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    print("  FAIL: невалидный ответ GitLab"); sys.exit(0)
+if not isinstance(data,list) or not data:
+    print("  (jobs нет)")
+for j in data:
+    print("  %s | %s | %s | %ss" % (
+        j.get("name"), j.get("stage"), j.get("status"),
+        j.get("duration") if j.get("duration") is not None else "-"))
+'
+}
+
+run_gitlab() {
+  local ARG="$1" SUB REST PID N JOB_ID SASTF
+  if [ ! -r "$GL_TOKEN_FILE" ]; then
+    note "нет токена GitLab: $GL_TOKEN_FILE (записать PAT в файл, chmod 640, owner root:makc)"
+    return
+  fi
+  GL_TOKEN="$(head -n1 "$GL_TOKEN_FILE" | tr -d '[:space:]')"
+  SUB="${ARG%% *}"
+  if [ "$SUB" = "$ARG" ]; then REST=""; else REST="${ARG#* }"; fi
+
+  case "$SUB" in
+    pipelines)
+      N="$(printf '%s' "${REST:-5}" | grep -Eo '^[0-9]+$' | head -n1 || true)"
+      { [ -n "$N" ] && [ "$N" -ge 1 ] && [ "$N" -le 20 ]; } || N=5
+      note "--- GitLab: последние $N пайплайнов ---"
+      gl_api "pipelines?per_page=$N" | gl_fmt_pipelines >> "$SUM"
+      ;;
+    pipeline)
+      PID="$(printf '%s' "$REST" | grep -Eo '^[0-9]+' | head -n1 || true)"
+      [ -n "$PID" ] || { note "отклонено: GITLAB pipeline (нужен числовой id)"; return; }
+      note "--- GitLab: пайплайн #$PID ---"
+      gl_api "pipelines/$PID" | python3 -c '
+import json,sys
+try:
+    d=json.load(sys.stdin)
+    print("  статус: %s | %s" % (d.get("status"), d.get("web_url")))
+except Exception:
+    print("  FAIL: пайплайн не найден или ответ невалиден")
+' >> "$SUM"
+      note "jobs:"
+      gl_api "pipelines/$PID/jobs?per_page=50" | gl_fmt_jobs >> "$SUM"
+      ;;
+    commits)
+      N="$(printf '%s' "${REST:-5}" | grep -Eo '^[0-9]+$' | head -n1 || true)"
+      { [ -n "$N" ] && [ "$N" -ge 1 ] && [ "$N" -le 20 ]; } || N=5
+      note "--- GitLab: последние $N коммитов ---"
+      gl_api "repository/commits?per_page=$N" | python3 -c '
+import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    print("  FAIL: невалидный ответ GitLab"); sys.exit(0)
+for c in data[:20]:
+    print("  %s | %s | %s | %s" % (
+        c.get("short_id"), (c.get("committed_date") or "")[:19],
+        c.get("author_name"), c.get("title")))
+' >> "$SUM"
+      ;;
+    sast)
+      PID="$(printf '%s' "$REST" | grep -Eo '^[0-9]+' | head -n1 || true)"
+      [ -n "$PID" ] || { note "отклонено: GITLAB sast (нужен числовой id пайплайна)"; return; }
+      note "--- GitLab: SAST пайплайна #$PID ---"
+      JOB_ID="$(gl_api "pipelines/$PID/jobs?per_page=50" | python3 -c '
+import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for j in data:
+    if j.get("name") == "semgrep-sast":
+        print(j.get("id")); break
+')"
+      if [ -z "$JOB_ID" ]; then
+        note "job semgrep-sast не найден в пайплайне #$PID (SAST не запускался или job назван иначе)"
+        return
+      fi
+      SASTF="$WORK/pages/sast-report-$PID.json"
+      gl_api "jobs/$JOB_ID/artifacts/gl-sast-report.json" "$SASTF"
+      note "артефакт сохранён: pages/sast-report-$PID.json ($(wc -c < "$SASTF" 2>/dev/null || echo 0) байт)"
+      python3 - "$SASTF" <<'PYGL2' >> "$SUM"
+import json,sys
+try:
+    d=json.load(open(sys.argv[1]))
+except Exception:
+    print("  FAIL: артефакт не является JSON-отчётом SAST"); sys.exit(0)
+vs = d.get("vulnerabilities") if isinstance(d, dict) else None
+if not isinstance(vs, list): vs = []
+sev = {}
+for v in vs:
+    k = str(v.get("severity","unknown")).lower()
+    sev[k] = sev.get(k,0) + 1
+print("  SAST: уязвимостей в отчёте: %d" % len(vs))
+for k in ("critical","high","medium","low","info","unknown"):
+    if k in sev:
+        print("    %s: %d" % (k, sev[k]))
+PYGL2
+      ;;
+    *)
+      note "отклонено: GITLAB $SUB (подкоманда не из белого списка)"
+      ;;
+  esac
+}
+
 run_check() {
   case "$1" in
     smoke)  run_smoke ;;
@@ -204,6 +354,7 @@ run_check() {
     logs)   run_logs ;;
     git)    run_git ;;
     cron)   run_cron ;;
+    gitlab) run_gitlab "$ARG" ;;
     *)      note "отклонено: CHECK $1 (нет в белом списке)" ;;
   esac
 }
@@ -231,6 +382,9 @@ while IFS= read -r line; do
       else
         note "отклонено: PAGE $ARG (недопустимый путь)"
       fi
+      ;;
+    GITLAB)
+      run_gitlab "$ARG"
       ;;
     *)
       note "отклонено: $line (команда не из белого списка)"

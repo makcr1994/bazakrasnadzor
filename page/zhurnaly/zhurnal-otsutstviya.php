@@ -193,21 +193,7 @@ try {
          <h3 class="card-title"><i class="fas fa-pen icon-accent"></i> Новая запись</h3>
             
             <form id="request-form" method="POST">
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Дата отсутствия:</label>
-                        <input type="date" name="date_absence" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Время отбытия:</label>
-                        <input type="time" name="departure_time" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Время прибытия:</label>
-                        <input type="time" name="arrival_time" required>
-                    </div>
+<div class="form-row">
                     <div class="form-group">
 						<label>ФИО:</label>
                                             
@@ -220,8 +206,21 @@ try {
           </div>                                
 
 					</div>
-                </div>
-                <div class="form-row">
+                    <div class="form-group">
+                        <label>Дата отсутствия:</label>
+                        <input type="date" name="date_absence" required>
+                    </div>
+</div>
+<div class="form-row">
+                    <div class="form-group">
+                        <label>Время отбытия:</label>
+                        <input type="time" name="departure_time" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Время прибытия:</label>
+                        <input type="time" name="arrival_time" required>
+                    </div>
+</div>                <div class="form-row">
                     <div class="form-group">
                         <label>Организация:</label>
                         <input type="text" name="organization" required>

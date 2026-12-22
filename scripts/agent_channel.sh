@@ -362,6 +362,99 @@ run_check() {
 }
 
 # ---------- разбор плана ----------
+# ---------- PATCH / DEPLOY (v1.3) ----------
+run_deploy() {
+  note "--- DEPLOY ---"
+  if [ -x /opt/baza1-src/scripts/deploy.sh ]; then
+    bash /opt/baza1-src/scripts/deploy.sh >> "$SUM" 2>&1 && note "deploy OK" || note "deploy FAIL"
+  else
+    note "deploy.sh не найден в /opt/baza1-src/scripts/"
+  fi
+}
+
+apply_patch() {
+  local SPEC="$1" ZIPFILE MSG MODE TMPX l target from ok COPIED
+  ZIPFILE="${SPEC%% *}"
+  if [ "$ZIPFILE" = "$SPEC" ]; then MSG=""; else MSG="${SPEC#* }"; fi
+  case "$MSG" in
+    auto*) MODE=auto; MSG="${MSG#auto}";;
+    *)     MODE=apply;;
+  esac
+  MSG="$(printf '%s' "$MSG" | sed 's/^[[:space:]]*//')"
+  case "$ZIPFILE" in
+    */*|*..*|"") note "PATCH: некорректное имя архива"; return ;;
+    *.zip) : ;;
+    *) note "PATCH: нужен .zip"; return ;;
+  esac
+  TMPX="/tmp/patch_apply_$$"
+  rm -rf "$TMPX"; mkdir -p "$TMPX"
+  note "--- PATCH: $ZIPFILE ($MODE) ---"
+  CODE="$(api_download "$FOLDER/патчи/$ZIPFILE" "$TMPX/p.zip")" || CODE="000"
+  if [ "${CODE:-000}" != "200" ]; then
+    note "PATCH FAIL: скачивание архива (код $CODE)"; rm -rf "$TMPX"; return
+  fi
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -o "$TMPX/p.zip" -d "$TMPX/x" >/dev/null 2>&1 || { note "PATCH FAIL: unzip"; rm -rf "$TMPX"; return; }
+  else
+    python3 -m zipfile -e "$TMPX/p.zip" "$TMPX/x" || { note "PATCH FAIL: python3 zipfile"; rm -rf "$TMPX"; return; }
+  fi
+  COPIED=0
+  if [ -f "$TMPX/x/MANIFEST" ]; then
+    while IFS= read -r l; do
+      l="$(printf '%s' "$l" | sed 's/\r$//')"; [ -z "$l" ] && continue
+      case "$l" in \#*) continue ;; esac
+      target="${l%%$'\t'*}"; from="${l#*$'\t'}"
+      ok=0
+      for pre in /opt/baza1-src/ /var/www/html/scripts/ /srv/git/baza1.git/; do
+        case "$target" in "$pre"*) ok=1 ;; esac
+      done
+      if [ "$ok" != 1 ]; then note "PATCH SKIP (вне белого списка): $target"; continue; fi
+      if [ ! -f "$TMPX/x/$from" ]; then note "PATCH SKIP (нет в архиве): $from"; continue; fi
+      mkdir -p "$(dirname "$target")"
+      cp "$TMPX/x/$from" "$target" || { note "PATCH FAIL: cp -> $target"; rm -rf "$TMPX"; return; }
+      COPIED=$((COPIED+1))
+      note "PATCH -> $target"
+      printf '%s\n' "$target" >> "$TMPX/copied.txt"
+    done < "$TMPX/x/MANIFEST"
+  else
+    ( cd "$TMPX/x" && find . -type f -print0 | while IFS= read -r -d '' f; do
+        rel="${f#./}"
+        case "$rel" in PATCH-*.md|MANIFEST) continue ;; esac
+        t="/opt/baza1-src/$rel"
+        mkdir -p "$(dirname "$t")"
+        cp "$f" "$t" || exit 1
+        printf '%s\n' "$t" >> /tmp/copied.$$
+        note "PATCH -> $t"
+      done ) || { note "PATCH FAIL: копирование"; rm -rf "$TMPX"; return; }
+    mv /tmp/copied.$$ "$TMPX/copied.txt" 2>/dev/null || true
+  fi
+  note "PATCH: скопировано файлов: $COPIED"
+  if [ "$MODE" = auto ]; then
+    ( cd /opt/baza1-src
+      : > /tmp/patch_git.log
+      if [ -s "$TMPX/copied.txt" ]; then
+        while IFS= read -r t; do
+          case "$t" in /opt/baza1-src/*) git add -- "${t#/opt/baza1-src/}" ;; esac
+        done < "$TMPX/copied.txt"
+        git commit -m "${MSG:-patch from channel}" >> /tmp/patch_git.log 2>&1 || echo "  commit: пусто/ошибка" >> /tmp/patch_git.log
+        git push >> /tmp/patch_git.log 2>&1 && echo "  push OK" >> /tmp/patch_git.log || echo "  push FAIL" >> /tmp/patch_git.log
+      else
+        echo "  нет файлов в репо — git пропущен" >> /tmp/patch_git.log
+      fi
+    )
+    sed 's/^/  git: /' /tmp/patch_git.log 2>/dev/null >> "$SUM" || true
+    rm -f /tmp/patch_git.log
+    if [ -x /opt/baza1-src/scripts/deploy.sh ]; then
+      bash /opt/baza1-src/scripts/deploy.sh >> "$SUM" 2>&1 && note "deploy OK" || note "deploy FAIL"
+    else
+      note "deploy.sh не найден — деплой пропущен"
+    fi
+  else
+    note "PATCH применён без auto: коммит/деплой не выполнялись"
+  fi
+  rm -rf "$TMPX"
+}
+
 while IFS= read -r line; do
   line="$(printf '%s' "$line" | sed 's/\r$//;s/^[[:space:]]*//;s/[[:space:]]*$//')"
   [ -z "$line" ] && continue
@@ -387,6 +480,12 @@ while IFS= read -r line; do
       ;;
     GITLAB)
       run_gitlab "$ARG"
+      ;;
+    PATCH)
+      apply_patch "$ARG"
+      ;;
+    DEPLOY)
+      run_deploy
       ;;
     *)
       note "отклонено: $line (команда не из белого списка)"

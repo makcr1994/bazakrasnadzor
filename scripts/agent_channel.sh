@@ -1,6 +1,8 @@
 #!/bin/bash
 # ============================================================
-# agent_channel.sh v1.2 — канал «Алиса ↔ сервер» для портала baza1
+# agent_channel.sh v1.2.1 — канал «Алиса ↔ сервер» для портала baza1
+#   v1.2.1 (22.12.2026): восстановлены фиксы -G (GET вместо POST -> 405) и
+#   -L (follow redirect при скачивании) в api_download — потеряны при сборке v52.
 #   v1.2 (22.12.2026): команда GITLAB — статусы пайплайнов, коммиты и отчёты
 #   SAST self-hosted GitLab (192.168.70.247) через REST API с PAT-токеном.
 # Транспорт: REST API Яндекса Диска (cloud-api.yandex.net).
@@ -99,7 +101,7 @@ api_upload() {  # $1 = локальный файл, $2 = путь на Диск�
 
 api_download() {  # $1 = путь на Диске, $2 = локальный файл; вывод: HTTP-код
   local RESP HREF
-  RESP="$(curl -s --max-time 60 -H "$AUTH" \
+  RESP="$(curl -s --max-time 60 -G -H "$AUTH" \
           "$API/v1/disk/resources/download" \
           --data-urlencode "path=disk:/$1")"
   HREF="$(printf '%s' "$RESP" | href_of)"
@@ -109,7 +111,7 @@ api_download() {  # $1 = путь на Диске, $2 = локальный фа�
     fi
     return 1
   fi
-  curl -s -o "$2" -w '%{http_code}' --max-time 60 "$HREF"
+  curl -s -o "$2" -w '%{http_code}' --max-time 60 -L "$HREF"
 }
 
 api_delete() {  # $1 = путь на Диске

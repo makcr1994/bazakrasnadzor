@@ -1,9 +1,8 @@
 <?php
-// Тестовая заглушка config.php для smoke-пайплайна GitLab (v68.7).
-// НЕ для продакшена: db() отдаёт SQLite в памяти с фикстурами,
-// SMTP отключён, сессия и CSRF работают как на проде.
-// Все функции обёрнуты в function_exists, чтобы не конфликтовать
-// с реальными библиотеками (например, lib/site_settings.php).
+// Тестовая заглушка config.php для smoke-пайплайна GitLab (v68.8).
+// НЕ для продакшена: db() отдаёт SQLite в памяти с фикстурами.
+// Функции auth_mode()/portal_smtp_config() НЕ объявляются здесь:
+// они приходят из реального lib/site_settings.php.
 declare(strict_types=1);
 
 error_reporting(E_ALL);
@@ -11,13 +10,6 @@ ini_set('display_errors', '1');
 date_default_timezone_set('Asia/Krasnoyarsk');
 
 $ADMIN_LOGINS = ['testadmin'];
-
-if (!function_exists('auth_mode')) {
-    function auth_mode(): string
-    {
-        return 'kerberos';
-    }
-}
 
 if (!function_exists('db')) {
     function db(string $name = 'test'): PDO
@@ -90,12 +82,5 @@ if (!function_exists('csrf_valid')) {
     function csrf_valid($token): bool
     {
         return is_string($token) && $token !== '' && hash_equals(csrf_token(), $token);
-    }
-}
-
-if (!function_exists('portal_smtp_config')) {
-    function portal_smtp_config(): array
-    {
-        return ['host' => '', 'port' => 0, 'user' => '', 'password' => '', 'secure' => '', 'from' => 'test@example.local', 'from_name' => 'Smoke'];
     }
 }

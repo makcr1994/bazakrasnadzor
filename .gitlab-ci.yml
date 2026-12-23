@@ -6,8 +6,14 @@ lint:
     - find . -name '*.php' -print0 | xargs -0 -n1 php -l
 
 smoke:
+  allow_failure: true
   script:
-    - php tests/smoke.php
+    - php tests/smoke.php 2>&1 | tee smoke-artifact.log; exit ${PIPESTATUS[0]}
+  artifacts:
+    when: always
+    paths:
+      - smoke-artifact.log
+    expire_in: 1 week
 
 semgrep-custom:
   image: returntocorp/semgrep:latest

@@ -5,6 +5,10 @@ lint:
   script:
     - find . -name '*.php' -print0 | xargs -0 -n1 php -l
 
+smoke:
+  script:
+    - php tests/smoke.php
+
 semgrep-custom:
   image: returntocorp/semgrep:latest
   script:

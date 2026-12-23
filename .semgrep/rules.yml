@@ -1,0 +1,31 @@
+rules:
+  - id: baza-cors-wildcard
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Заголовок Access-Control-Allow-Origin: * запрещён политикой портала
+      (урок v56: excel.php). Открывайте CORS для конкретных origin или убирайте его.
+    pattern-regex: >-
+      ["']Access-Control-Allow-Origin\s*:\s*\*["']
+
+  - id: baza-htmlspecialchars-no-ent-quotes
+    languages: [php]
+    severity: WARNING
+    message: >-
+      htmlspecialchars с одним аргументом: добавьте ENT_QUOTES и 'UTF-8'
+      (стандарт портала после v56).
+    pattern: htmlspecialchars($X)
+
+  - id: baza-quiz-password-sha256
+    languages: [php]
+    severity: ERROR
+    message: >-
+      SHA-256 не должен использоваться для паролей: используйте
+      password_hash()/password_verify(). Легаси-места подавляются nosemgrep.
+    patterns:
+      - pattern: hash("sha256", $X)
+      - pattern-not: hash("sha256", "")
+    paths:
+      include:
+        - "page/testirovanie/**"
+        - "admin_settings.php"

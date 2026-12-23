@@ -49,8 +49,8 @@ $sections = [
             ['key' => 'quiz_seconds_practice',  'label' => 'Время тренировочного теста, секунд', 'type' => 'int', 'min' => 60,    'max' => 7200, 'fallback' => 1500],
             ['key' => 'quiz_count_official',    'label' => 'Число вопросов основного теста',     'type' => 'int', 'min' => 5,     'max' => 50,   'fallback' => 10],
             ['key' => 'quiz_count_practice',    'label' => 'Число вопросов тренировочного теста','type' => 'int', 'min' => 5,     'max' => 50,   'fallback' => 25],
-            ['key' => 'quiz_official_password', 'label' => 'Пароль входа в основной тест',       'type' => 'password',
-             'note' => 'По умолчанию действует прежний пароль (см. config.php). Хранится как SHA-256 — увидеть сохранённый пароль нельзя, только задать новый.'],
+            ['key' => 'quiz_official_password_hash', 'label' => 'Пароль входа в основной тест',  'type' => 'password',
+             'note' => 'Хранится как безопасный хеш (password_hash) — увидеть сохранённый пароль нельзя, только задать новый. Если поле пусто, действует прежний пароль (см. config.php).'],
         ],
     ],
     'max' => [
@@ -143,8 +143,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             site_settings_set($key, '');
                             $messages[] = ['t' => 'ok', 'm' => '«' . ha($field['label']) . '» сброшен на значение из конфигурационных файлов.'];
                         } elseif (trim($raw) !== '') {
-                            if ($key === 'quiz_official_password') {
-                                site_settings_set($key, hash('sha256', trim($raw)));
+                            if ($key === 'quiz_official_password_hash') {
+                                site_settings_set($key, password_hash(trim($raw), PASSWORD_DEFAULT));
                             } else {
                                 site_settings_set($key, trim($raw));
                             }

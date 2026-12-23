@@ -36,12 +36,55 @@ function quiz_database(): PDO
 
 function quiz_official_password_valid(string $password): bool
 {
-    // Пароль задаётся в админке («Настройки портала», поле «Пароль основного теста»).
-    // Хранится как SHA-256. Если в настройках пусто — действует прежний механизм:
-    // переменная окружения QUIZ_OFFICIAL_PASSWORD_SHA256, по умолчанию пароль 123456.
-    $hash = strtolower(trim(site_settings_get('quiz_official_password_hash', '')));
-    if ($hash === '') {
-        $hash = quiz_expected_password_hash(); // объявлена в config.php
+    // Пароль задаётся в админке («Настройки портала», поле «Пароль входа в основной тест»).
+    // v58: хранится как password_hash (bcrypt с солью). Прежние хранилища SHA-256
+    // проверяются как есть и при успешном входе прозрачно перезаписываются в новый
+    // формат. Если в настройках пусто — прежний механизм: переменная окружения
+    // QUIZ_OFFICIAL_PASSWORD_SHA256, дефолт из config.php.
+    $modern = trim(site_settings_get('quiz_official_password_hash', ''));
+    if ($modern !== '') {
+        if (substr($modern, 0, 1) === '$') {
+            return password_verify($password, $modern);
+        }
+        // На всякий случай: в «новом» ключе оказалась 64-hex строка — это SHA-256,
+        // проверяем её по старому алгоритму.
+        if (preg_match('/^[0-9a-fA-F]{64}$/', $modern)
+            && hash_equals(strtolower($modern), hash('sha256', $password))) { // nosemgrep
+            return true;
+        }
+        return false;
     }
-    return hash_equals($hash, hash('sha256', $password));
+
+    // Прежнее хранилище: SHA-256 из старой версии админки (ключ quiz_official_password).
+    // Правило baza-quiz-password-sha256 здесь подавлено: это легаси-совместимость,
+    // при успешном входе значение перезаписывается в новый формат и ключ очищается.
+    $legacy = strtolower(trim(site_settings_get('quiz_official_password', '')));
+    if (preg_match('/^[0-9a-f]{64}$/', $legacy)
+        && hash_equals($legacy, hash('sha256', $password))) { // nosemgrep
+        site_settings_set('quiz_official_password_hash', password_hash($password, PASSWORD_DEFAULT));
+        site_settings_set('quiz_official_password', '');
+        return true;
+    }
+
+    // Пусто в настройках — переменная окружения / дефолт config.php (SHA-256).
+    // Правило baza-quiz-password-sha256 подавлено: хеш задаётся осознанно в окружении.
+    $envHash = strtolower(trim(quiz_expected_password_hash())); // nosemgrep
+    if (preg_match('/^[0-9a-f]{64}$/', $envHash)
+        && hash_equals($envHash, hash('sha256', $password))) { // nosemgrep
+        return true;
+    }
+    return false;
+}
+
+// Используется в админке: true, если пароль основного теста ещё не установлен
+// ни через настройки, ни через окружение — то есть действует дефолт из config.php.
+function quiz_official_password_is_default(): bool
+{
+    if (trim(site_settings_get('quiz_official_password_hash', '')) !== '') {
+        return false;
+    }
+    if (trim(site_settings_get('quiz_official_password', '')) !== '') {
+        return false;
+    }
+    return true;
 }

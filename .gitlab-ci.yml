@@ -4,3 +4,12 @@ include:
 lint:
   script:
     - find . -name '*.php' -print0 | xargs -0 -n1 php -l
+
+semgrep-custom:
+  image: returntocorp/semgrep:latest
+  script:
+    - semgrep --config .semgrep/rules.yml --error --metrics=off --include='*.php' --exclude PHPMailer-master --json --output=semgrep-custom.json .
+  artifacts:
+    when: always
+    paths:
+      - semgrep-custom.json

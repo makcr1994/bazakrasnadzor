@@ -6,6 +6,7 @@ require_once __DIR__ . '/config.php';
 secure_session_start();
 require_once __DIR__ . '/auth.php';
 $myFullName = trim((string)($currentUser['full_name'] ?? ''));
+header('Cache-Control: no-store');
 ?>
 <!DOCTYPE html>
 <html lang="ru">
@@ -51,8 +52,7 @@ $myFullName = trim((string)($currentUser['full_name'] ?? ''));
           Доска <span class="hero-accent">вопросов</span>
         </h1>
         <p class="hero-desc">
-          Любые вопросы, благодарности коллегам, жалобы, предложения по работе Службы.<br>
-          <strong>Вопросы отправляются анонимно: IP-адрес не сохраняется.</strong>
+          Любые вопросы, благодарности коллегам, жалобы, предложения по работе Службы.
           Отвечать может любой сотрудник — ФИО подставляется автоматически из справочника.
         </p>
       </div>
@@ -92,7 +92,12 @@ $myFullName = trim((string)($currentUser['full_name'] ?? ''));
             } catch (Throwable $e) {
               // таблица faq_answers может ещё не существовать (до миграции v63)
             }
-            $pdo->prepare('DELETE FROM faq WHERE id = ?')->execute([$delId]);
+            try {
+              $pdo->prepare('DELETE FROM faq WHERE id = ?')->execute([$delId]);
+            } catch (Throwable $e) {
+              error_log('announcements delete: ' . $e->getMessage());
+              die("Не удалось удалить вопрос: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
+            }
           }
           header('Location: /announcements.php');
           exit;
@@ -180,8 +185,13 @@ $myFullName = trim((string)($currentUser['full_name'] ?? ''));
             die("Вопрос не найден.");
           }
 
-          $stmt = $pdo->prepare("INSERT INTO faq_answers (faq_id, answer, author_name, created_at) VALUES (?, ?, ?, NOW())");
-          $stmt->execute([$faq_id, $answer, $author_name]);
+          try {
+            $stmt = $pdo->prepare("INSERT INTO faq_answers (faq_id, answer, author_name, created_at) VALUES (?, ?, ?, NOW())");
+            $stmt->execute([$faq_id, $answer, $author_name]);
+          } catch (Throwable $e) {
+            error_log('announcements answer: ' . $e->getMessage());
+            die("Не удалось добавить ответ. Скорее всего не выполнена миграция v63_faq_answers.sql. Обновите страницу и попробуйте позже.");
+          }
           header('Location: /announcements.php');
           exit;
         }
@@ -189,7 +199,14 @@ $myFullName = trim((string)($currentUser['full_name'] ?? ''));
         // Отображение вопросов (v64: список faq не зависит от таблицы ответов)
         $sortMode = (($_GET['sort'] ?? '') === 'views') ? 'views' : 'date';
         $orderBy = $sortMode === 'views' ? 'views DESC, created_at DESC' : 'created_at DESC';
-        $rows = $pdo->query("SELECT * FROM faq ORDER BY " . $orderBy)->fetchAll();
+        $listError = '';
+        try {
+          $rows = $pdo->query("SELECT * FROM faq ORDER BY " . $orderBy)->fetchAll();
+        } catch (Throwable $e) {
+          error_log('announcements list: ' . $e->getMessage());
+          $rows = [];
+          $listError = $e->getMessage();
+        }
         $answersByFaq = [];
         try {
           foreach ($pdo->query("SELECT faq_id, answer, author_name, created_at FROM faq_answers ORDER BY created_at ASC")->fetchAll() as $a) {
@@ -207,6 +224,12 @@ $myFullName = trim((string)($currentUser['full_name'] ?? ''));
           }
         }
         ?>
+        <?php if ($listError !== ''): ?>
+        <div style="padding:14px 18px;border:1px solid #e4b3a8;background:#fdf3f1;border-radius:12px;color:#8b1e12;margin-bottom:16px;">
+          <strong>Не удалось загрузить вопросы.</strong>
+          <div style="font-size:.82rem;margin-top:4px;word-break:break-word;"><?= htmlspecialchars($listError, ENT_QUOTES, 'UTF-8') ?></div>
+        </div>
+        <?php endif; ?>
         <!-- Панель фильтров (v62) -->
         <div class="qa-toolbar">
           <div class="qa-filters">

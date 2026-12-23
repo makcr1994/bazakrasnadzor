@@ -86,9 +86,9 @@ register_shutdown_function(function () use ($proc, $DOCROOT) {
 
 $cookie = '';
 
-function http_req(string $url, string &$cookie, ?array $post = null, ?string $bodyPath = null): array
+function http_req(string $url, string &$cookie, ?array $post = null, string $bodyPath = ''): array
 {
-    $opts = ['http' => ['ignore_errors' => true, 'timeout' => 10]];
+    $opts = ['http' => ['ignore_errors' => true, 'timeout' => 10, 'follow_location' => 0, 'max_redirects' => 1]];
     if ($cookie !== '') {
         $opts['http']['header'] = "Cookie: $cookie\r\n";
     }
@@ -108,7 +108,7 @@ function http_req(string $url, string &$cookie, ?array $post = null, ?string $bo
             $cookie = trim($m[1]);
         }
     }
-    if ($bodyPath !== null) {
+    if ($bodyPath !== '') {
         file_put_contents($bodyPath, $body);
     }
     return [$code, $body];

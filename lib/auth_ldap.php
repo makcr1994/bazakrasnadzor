@@ -26,16 +26,20 @@ function ldap_auth_user_info(string $login): ?array
     }
     ldap_set_option($conn, LDAP_OPT_PROTOCOL_VERSION, 3);
     ldap_set_option($conn, LDAP_OPT_REFERRALS, 0);
+    ldap_set_option($conn, LDAP_OPT_NETWORK_TIMEOUT, 5);
+    ldap_set_option($conn, LDAP_OPT_TIMELIMIT, 5);
     if (!@ldap_bind($conn, $cfg['user'], $cfg['pass'])) {
         ldap_close($conn);
-        throw new RuntimeException('Служебная учётка LDAP недоступна: ' . @ldap_error($conn));
+        error_log('LDAP bind failed: ' . @ldap_error($conn));
+        throw new RuntimeException('Служебная учётка LDAP недоступна.');
     }
 
     $filter = '(&(objectCategory=person)(sAMAccountName=' . ldap_auth_filter_escape($login) . '))';
     $res = @ldap_search($conn, $cfg['base_dn'], $filter, ['distinguishedName', 'displayName', 'mail', 'userAccountControl']);
     if (!$res) {
         ldap_close($conn);
-        throw new RuntimeException('Ошибка поиска в домене: ' . @ldap_error($conn));
+        error_log('LDAP search failed: ' . @ldap_error($conn));
+        throw new RuntimeException('Ошибка поиска в домене.');
     }
     $entries = ldap_get_entries($conn, $res);
     if ((int)$entries['count'] === 0) {
@@ -71,6 +75,8 @@ function ldap_auth_check_password(array $info, string $password): bool
     }
     ldap_set_option($conn, LDAP_OPT_PROTOCOL_VERSION, 3);
     ldap_set_option($conn, LDAP_OPT_REFERRALS, 0);
+    ldap_set_option($conn, LDAP_OPT_NETWORK_TIMEOUT, 5);
+    ldap_set_option($conn, LDAP_OPT_TIMELIMIT, 5);
     $ok = @ldap_bind($conn, $info['dn'], $password);
     if ($conn) {
         ldap_close($conn);

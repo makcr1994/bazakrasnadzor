@@ -93,6 +93,11 @@ function vac_mail_send(string $to, string $toName, string $subject, string $html
         if ($smtp['host'] === '' || $to === '') {
             return false;
         }
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            error_log('vacation_mail: некорректный адрес получателя: ' . $to);
+            return false;
+        }
+        $toName = str_replace(["\r", "\n"], '', $toName);
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
         $mail->isSMTP();
         $mail->Host       = (string)$smtp['host'];

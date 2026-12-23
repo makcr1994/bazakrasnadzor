@@ -26,9 +26,11 @@ CREATE TABLE IF NOT EXISTS `local_users` (
 
 -- Демонстрационная (техническая) учётная запись.
 -- Пароль по умолчанию: Demo-Portal-2026 — СМЕНИТЕ его в админке сразу после установки!
--- Повторный запуск миграции сбрасывает пароль demo на исходный.
+-- Повторный запуск миграции сбрасывает пароль demo на исходный, но НЕ включает
+-- отключённую учётку (is_active сохраняется как есть). На проде демо-учётка
+-- должна быть отключена: UPDATE local_users SET is_active = 0 WHERE login = 'demo';
 INSERT INTO `local_users` (`login`, `password_hash`, `full_name`, `email`, `is_admin`, `is_active`)
 VALUES ('demo', '$2a$10$5UE5uGydIIim0OFuFPenfu8o4N0AvhEgpI2nZGdXO/KsGk37yytS6', 'Демонстрационный доступ', '', 1, 1)
-ON DUPLICATE KEY UPDATE `password_hash` = VALUES(`password_hash`), `is_active` = 1;
+ON DUPLICATE KEY UPDATE `password_hash` = VALUES(`password_hash`);
 
 -- Грант не нужен: таблицы создаются в основной базе сайта, её пользователь уже имеет к ней доступ.

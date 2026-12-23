@@ -57,6 +57,13 @@ function sendEditNotification($toEmail, $employeeName, $requestData) {
         return false;
     }
 
+    if (!filter_var((string)$toEmail, FILTER_VALIDATE_EMAIL)) {
+        error_log("Некорректный email получателя для заявки #{$requestData['id']}: {$toEmail}");
+        return false;
+    }
+    $employeeName = str_replace(["\r", "\n"], '', (string)$employeeName);
+    $employeeNameSafe = htmlspecialchars($employeeName, ENT_QUOTES, 'UTF-8');
+
     require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
     require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
     require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
@@ -79,7 +86,7 @@ function sendEditNotification($toEmail, $employeeName, $requestData) {
         $mail->isHTML(true);
         $mail->CharSet = 'UTF-8';
 
-        $body = "<h2>Уважаемый(ая) {$employeeName}!</h2>";
+        $body = "<h2>Уважаемый(ая) {$employeeNameSafe}!</h2>";
         $body .= "<p>Ваша заявка на автотранспорт была <strong>отредактирована</strong>.</p>";
         $body .= "<table border='0' cellpadding='5'>";
         $body .= "<tr><td><strong>№ заявки:</strong></td><td>{$requestData['id']}</td></tr>";

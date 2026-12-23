@@ -211,7 +211,7 @@ function doc_date_range(string $start, string $end): string
 function docx_substitute(string $xml, array $subs): string
 {
     foreach ($subs as $key => $val) {
-        $xml = str_replace('{{' . $key . '}}', htmlspecialchars((string)$val, ENT_XML1, 'UTF-8', ENT_QUOTES, 'UTF-8'), $xml);
+        $xml = str_replace('{{' . $key . '}}', htmlspecialchars((string)$val, ENT_XML1 | ENT_QUOTES, 'UTF-8'), $xml);
     }
     return $xml;
 }

@@ -106,10 +106,10 @@
             <div class="question-header">
               <div>
                 <div class="question-text">
-                  <?= htmlspecialchars($row['question']) ?>
+                  <?= htmlspecialchars($row['question'], ENT_QUOTES, 'UTF-8') ?>
                 </div>
                 <div class="question-meta">Добавлен:
-                  <?= htmlspecialchars($row['created_at'] ?? '') ?>
+                  <?= htmlspecialchars($row['created_at'] ?? '', ENT_QUOTES, 'UTF-8') ?>
                 </div>
               </div>
               <button class="question-toggle" data-id="<?= (int)$row['id'] ?>">
@@ -120,10 +120,10 @@
             <div class="question-answer" id="answer-<?= (int)$row['id'] ?>">
               <?php if ($row['answer']): ?>
                 <div class="answer-text">
-                  <?= nl2br(htmlspecialchars($row['answer'])) ?>
+                  <?= nl2br(htmlspecialchars($row['answer'], ENT_QUOTES, 'UTF-8')) ?>
                 </div>
                 <div class="answer-author">—
-                  <?= htmlspecialchars($row['author_name']) ?>
+                  <?= htmlspecialchars($row['author_name'], ENT_QUOTES, 'UTF-8') ?>
                 </div>
               <?php elseif ($isAdmin): ?>
                 <form action="" method="POST" class="answer-form">

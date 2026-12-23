@@ -104,6 +104,9 @@ if ($action === 'start') {
     try {
         $pdo = quiz_database();
         $table = $modes[$mode]['table'];
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+            quiz_response(400, ['message' => 'Неизвестный режим тестирования.']);
+        }
         $pdo->query("SELECT 1 FROM {$table} LIMIT 0");
     } catch (Throwable $error) {
         error_log('quiz preflight: ' . $error->getMessage());
@@ -198,6 +201,9 @@ if ($action === 'finish') {
         $pdo = quiz_database();
         // Названия таблиц выбираются только из конфига, клиент их не передаёт.
         $table = $modes[$mode]['table'];
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+            quiz_response(400, ['message' => 'Неизвестный режим тестирования.']);
+        }
         $statement = $pdo->prepare(
             "INSERT INTO {$table} (full_name, user_login, correct_answers, total_questions, test_date) VALUES (?, ?, ?, ?, NOW())"
         );

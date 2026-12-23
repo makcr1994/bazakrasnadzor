@@ -233,22 +233,22 @@ $paginationPages = getPaginationPages($page, $totalPages);
                             ?>
                             <tr>
 <!--                                 <td> -->
-<!--                                     <?= htmlspecialchars($row['id']) ?> -->
+<!--                                     <?= htmlspecialchars($row['id'], ENT_QUOTES, 'UTF-8') ?> -->
 <!--                                 </td> -->
                                 <td>
-                                    <?= htmlspecialchars($row['full_name']) ?>
+                                    <?= htmlspecialchars($row['full_name'], ENT_QUOTES, 'UTF-8') ?>
                                 </td>
                                 <td>
-                                    <?= htmlspecialchars($row['correct_answers']) ?>
+                                    <?= htmlspecialchars($row['correct_answers'], ENT_QUOTES, 'UTF-8') ?>
                                 </td>
                                 <td>
-                                    <?= htmlspecialchars($row['total_questions']) ?>
+                                    <?= htmlspecialchars($row['total_questions'], ENT_QUOTES, 'UTF-8') ?>
                                 </td>
                                 <td><span class="score-badge <?= $badgeClass ?>">
                                         <?= round($score) ?>%
                                     </span></td>
                                 <td>
-                                    <?= htmlspecialchars($row['test_date']) ?>
+                                    <?= htmlspecialchars($row['test_date'], ENT_QUOTES, 'UTF-8') ?>
                                 </td>
                                 <td>
                                     <?php $canViewDetail = $isAdmin ? ($row['user_login'] ?? '') !== '' : true; ?>

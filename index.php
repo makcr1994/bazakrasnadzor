@@ -222,7 +222,7 @@ if ($pdo !== null) {
               <div class="site-notification">
               <div class="notification-title">Объявление</div>
                   <div class="notification-content">
-                      <span class="notification-text"><?= htmlspecialchars($notification_message) ?></span>
+                      <span class="notification-text"><?= htmlspecialchars($notification_message, ENT_QUOTES, 'UTF-8') ?></span>
               </div>
               </div>
           <?php endif; ?>

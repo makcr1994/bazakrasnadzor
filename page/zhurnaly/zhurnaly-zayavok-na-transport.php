@@ -853,7 +853,7 @@ if (isset($_GET['edit'])) {
     exit('Ошибка подключения к базе данных: ' . $e->getMessage());
 } catch (Exception $e) {
     $employees = [];
-    echo '<div class="error">LDAP Error: ' . htmlspecialchars($e->getMessage()) . '</div>';
+    echo '<div class="error">LDAP Error: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
     error_log('LDAP Error: ' . $e->getMessage());
 }
 ?>
@@ -904,9 +904,9 @@ if (isset($_GET['edit'])) {
         <!-- Фильтр по диапазону дат -->
         <div class="filter-range">
             <label for="date_from">с:</label>
-            <input type="date" id="date_from" value="<?= htmlspecialchars($_GET['date_from'] ?? '') ?>">
+            <input type="date" id="date_from" value="<?= htmlspecialchars($_GET['date_from'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
             <label for="date_to">по:</label>
-            <input type="date" id="date_to" value="<?= htmlspecialchars($_GET['date_to'] ?? '') ?>">
+            <input type="date" id="date_to" value="<?= htmlspecialchars($_GET['date_to'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
             <button onclick="applyDateRange()" class="filter-btn" style="cursor:pointer;">Применить</button>
             <?php if (isset($_GET['date_from']) || isset($_GET['date_to'])): ?>
                 <a href="zhurnaly-zayavok-na-transport.php" class="filter-btn" style="background:rgba(239,68,68,0.2); border-color:rgba(239,68,68,0.3); color:#ef4444;">Сбросить</a>
@@ -1010,11 +1010,11 @@ if (isset($_GET['edit'])) {
     <!-- Карточка редактирования -->
     <div class="transport-card" id="edit-card">
         <h3 style="color:#fff; margin-bottom:16px;"><i class="fas fa-edit" style="color:#B088D9;"></i>
-            Редактирование заявки #<?= htmlspecialchars($edit_request['id'] ?? '') ?>
+            Редактирование заявки #<?= htmlspecialchars($edit_request['id'] ?? '', ENT_QUOTES, 'UTF-8') ?>
         </h3>
         <?php if ($edit_mode && $edit_request): ?>
-            <form method="POST" action="zhurnaly-zayavok-na-transport.php?edit=<?= htmlspecialchars($edit_request['id']) ?>&<?= htmlspecialchars($_SERVER['QUERY_STRING']) ?>">
-                <input type="hidden" name="edit" value="<?= htmlspecialchars($edit_request['id']) ?>">
+            <form method="POST" action="zhurnaly-zayavok-na-transport.php?edit=<?= htmlspecialchars($edit_request['id'], ENT_QUOTES, 'UTF-8') ?>&<?= htmlspecialchars($_SERVER['QUERY_STRING'], ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="edit" value="<?= htmlspecialchars($edit_request['id'], ENT_QUOTES, 'UTF-8') ?>">
                 <div class="form-group">
                     <label>Пароль для редактирования:</label>
                     <input type="password" name="edit_password" required autocomplete="current-password">
@@ -1027,7 +1027,7 @@ if (isset($_GET['edit'])) {
                         $stmt = $pdo->query("SELECT * FROM vehicles ORDER BY name");
                         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                             $selected = ($edit_request['vehicle'] === $row['name']) ? 'selected' : '';
-                            echo "<option value='" . htmlspecialchars($row['name']) . "' $selected>" . htmlspecialchars($row['name']) . "</option>";
+                            echo "<option value='" . htmlspecialchars($row['name'], ENT_QUOTES, 'UTF-8') . "' $selected>" . htmlspecialchars($row['name'], ENT_QUOTES, 'UTF-8') . "</option>";
                         }
                         ?>
                     </select>
@@ -1037,8 +1037,8 @@ if (isset($_GET['edit'])) {
                     <select name="employee_name" required>
                         <option value="">Выберите сотрудника</option>
                         <?php foreach ($employees as $emp): ?>
-                            <option value="<?= htmlspecialchars($emp['full_name']) ?>" <?= ($edit_request['employee_name'] === $emp['full_name']) ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($emp['full_name']) ?>
+                            <option value="<?= htmlspecialchars($emp['full_name'], ENT_QUOTES, 'UTF-8') ?>" <?= ($edit_request['employee_name'] === $emp['full_name']) ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($emp['full_name'], ENT_QUOTES, 'UTF-8') ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -1072,15 +1072,15 @@ if (isset($_GET['edit'])) {
                     <?php else: ?>
                         <?php foreach ($requests as $request): ?>
                             <tr>
-                                <td><?= !empty($request['date_entered']) ? htmlspecialchars((new DateTime($request['date_entered']))->format('d.m.Y')) : '' ?></td>
-                                <td><?= !empty($request['departure_date']) ? htmlspecialchars((new DateTime($request['departure_date']))->format('d.m.Y')) : '' ?></td>
-                                <td><?= htmlspecialchars($request['time']) ?></td>
-                                <td><?= htmlspecialchars($request['duration']) ?> ч.</td>
-                                <td><?= htmlspecialchars($request['employee_name']) ?></td>
+                                <td><?= !empty($request['date_entered']) ? htmlspecialchars((new DateTime($request['date_entered']))->format('d.m.Y'), ENT_QUOTES, 'UTF-8') : '' ?></td>
+                                <td><?= !empty($request['departure_date']) ? htmlspecialchars((new DateTime($request['departure_date']))->format('d.m.Y'), ENT_QUOTES, 'UTF-8') : '' ?></td>
+                                <td><?= htmlspecialchars($request['time'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($request['duration'], ENT_QUOTES, 'UTF-8') ?> ч.</td>
+                                <td><?= htmlspecialchars($request['employee_name'], ENT_QUOTES, 'UTF-8') ?></td>
                                 
-                                <td><?= htmlspecialchars($request['organization']) ?></td>
-                                <td><?= htmlspecialchars($request['address']) ?></td>
-                                <td><?= htmlspecialchars($request['vehicle']) ?></td>
+                                <td><?= htmlspecialchars($request['organization'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($request['address'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($request['vehicle'], ENT_QUOTES, 'UTF-8') ?></td>
                                 <td>
                                     <a href="javascript:void(0);" onclick="loadEditForm(<?= $request['id'] ?>)" class="btn-edit"><i class="fas fa-edit"></i></a>
                                     <button onclick="confirmDelete(<?= $request['id'] ?>)" class="btn-delete"><i class="fas fa-trash"></i></button>
@@ -1156,7 +1156,7 @@ if (isset($_GET['edit'])) {
 <?php if (isset($_SESSION['success_message'])): ?>
       <div id="notification" class="notification">
           <i class="fas fa-check-circle"></i>
-          <?= htmlspecialchars($_SESSION['success_message']) ?>
+          <?= htmlspecialchars($_SESSION['success_message'], ENT_QUOTES, 'UTF-8') ?>
       </div>
     <?php unset($_SESSION['success_message']); ?>
 <?php endif; ?>

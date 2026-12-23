@@ -274,26 +274,26 @@ try {
                                     <td>
                                             <?php
                                             $date_entry = new DateTime($request['date_entry']);
-                                            echo htmlspecialchars($date_entry->format('d.m.Y H:i:s'));
+                                            echo htmlspecialchars($date_entry->format('d.m.Y H:i:s'), ENT_QUOTES, 'UTF-8');
                                             ?>
                                     </td>
                                     <td>
-                                        <?= htmlspecialchars($request['date_absence']) ?>
+                                        <?= htmlspecialchars($request['date_absence'], ENT_QUOTES, 'UTF-8') ?>
                                     </td>
                                     <td>
-                                        <?= htmlspecialchars($request['departure_time']) ?>
+                                        <?= htmlspecialchars($request['departure_time'], ENT_QUOTES, 'UTF-8') ?>
                                     </td>
                                     <td>
-                                        <?= htmlspecialchars($request['arrival_time']) ?>
+                                        <?= htmlspecialchars($request['arrival_time'], ENT_QUOTES, 'UTF-8') ?>
                                     </td>
                                     <td>
-                                            <?= htmlspecialchars($request['full_name']) ?>
+                                            <?= htmlspecialchars($request['full_name'], ENT_QUOTES, 'UTF-8') ?>
                                             </td>
                                             <td>
-                                                <?= htmlspecialchars($request['organization']) ?>
+                                                <?= htmlspecialchars($request['organization'], ENT_QUOTES, 'UTF-8') ?>
                                             </td>
                                             <td>
-                                                <?= htmlspecialchars($request['address']) ?>
+                                                <?= htmlspecialchars($request['address'], ENT_QUOTES, 'UTF-8') ?>
                                             </td>
                                         </tr>
                                 <?php endforeach; ?>
@@ -350,7 +350,7 @@ try {
     <?php if (isset($_SESSION['success'])): ?>
           <div id="notification" class="notification">
               <i class="fas fa-check-circle"></i>
-              <?= htmlspecialchars($_SESSION['success']) ?>
+              <?= htmlspecialchars($_SESSION['success'], ENT_QUOTES, 'UTF-8') ?>
           </div>
         <?php unset($_SESSION['success']); ?>
     <?php endif; ?>

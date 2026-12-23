@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
 
     if (empty($new_message)) {
         $_SESSION['error_message'] = 'Текст уведомления не может быть пустым.';
-        header('Location: ' . $_SERVER['PHP_SELF']);
+        header('Location: /admin.php');
         exit();
     } else {
         try {
@@ -80,13 +80,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
             $message = $new_message;
             $expires_at = $new_expires_at;
             $is_active = (bool)$new_is_active;
-            header('Location: ' . $_SERVER['PHP_SELF']);
+            header('Location: /admin.php');
             exit();
 
         } catch (PDOException $e) {
             error_log('admin save: ' . $e->getMessage());
            $_SESSION['error_message'] = 'Ошибка сохранения. Проверьте журнал ошибок PHP.';
-           header('Location: ' . $_SERVER['PHP_SELF']);
+           header('Location: /admin.php');
            exit();
         }
     }
@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
                 <?php if (isset($_SESSION['success_message'])): ?>
                       <div id="notification" class="notification">
                           <i class="fas fa-check-circle"></i>
-                          <?= htmlspecialchars($_SESSION['success_message']) ?>
+                          <?= htmlspecialchars($_SESSION['success_message'], ENT_QUOTES, 'UTF-8') ?>
                       </div>
                     <?php unset($_SESSION['success_message']); ?>
                 <?php endif; ?>
@@ -142,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
                                 rows="3" 
                                 placeholder="Введите текст уведомления..." 
                                 required
-                            ><?= htmlspecialchars($message) ?></textarea>
+                            ><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></textarea>
                         </div>
         
                         <div class="form-group">
@@ -151,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
                                 type="date" 
                                 id="expires_at" 
                                 name="expires_at" 
-                                value="<?= $expires_at ? htmlspecialchars($expires_at) : '' ?>"
+                                value="<?= $expires_at ? htmlspecialchars($expires_at, ENT_QUOTES, 'UTF-8') : '' ?>"
                             >
                             <small>Оставьте пустым для бессрочного уведомления</small>
                         </div>
@@ -173,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
                             <h4> Предпросмотр:</h4>
                             <div class="preview-banner">
                                 <i class="fas fa-info-circle"></i>
-                                <span><?= htmlspecialchars($message) ?></span>
+                                <span><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></span>
                                 <?php if ($expires_at): ?>
                                     <span class="preview-expiry">
                                         ⏳ до <?= date('d.m.Y', strtotime($expires_at)) ?>

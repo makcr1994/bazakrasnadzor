@@ -1,5 +1,5 @@
 # Секреты и окружение сервера — не в репозитории
-config.php
+/config.php
 transport-max/client.ini
 transport-max/database.ini
 

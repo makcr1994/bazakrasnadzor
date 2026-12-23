@@ -6,7 +6,6 @@ lint:
     - find . -name '*.php' -print0 | xargs -0 -n1 php -l
 
 smoke:
-  allow_failure: true
   script:
     - php tests/smoke.php 2>&1 | tee smoke-artifact.log; exit ${PIPESTATUS[0]}
   artifacts:

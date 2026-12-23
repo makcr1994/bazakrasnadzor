@@ -56,8 +56,12 @@ function fail(string $msg, string $docroot, string $log): void
 }
 
 // --- docroot ---
+if (!is_file($ROOT . '/tests/stub/config.php') || !is_file($ROOT . '/tests/stub/auth.php')) {
+    fwrite(STDERR, "SMOKE FAIL: нет тестовых заглушек tests/stub/{config,auth}.php в репозитории\n");
+    exit(1);
+}
 copy_recursive($ROOT, $DOCROOT, ['.git', 'tests']);
-mkdir($DOCROOT . '/cache', 0777, true);
+@mkdir($DOCROOT . '/cache', 0777, true);
 copy($ROOT . '/tests/stub/config.php', $DOCROOT . '/config.php');
 copy($ROOT . '/tests/stub/auth.php', $DOCROOT . '/auth.php');
 

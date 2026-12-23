@@ -24,10 +24,14 @@ if (!defined('DOCAKT_DB')) {
     define('DOCAKT_DB', env_or('DOCAKT_DB', 'doc-akt'));
 }
 
-/** Имя базы справочника, очищенное для безопасной подстановки в SQL. */
+/** Имя базы справочника, очищенное и валидированное для подстановки в SQL. */
 function directory_db(): string
 {
-    return str_replace('`', '', (string)DOCAKT_DB);
+    $db = str_replace('`', '', (string)DOCAKT_DB);
+    if (!preg_match('/^[A-Za-z0-9_-]+$/', $db)) {
+        throw new RuntimeException('Недопустимое имя базы данных справочника: ' . $db);
+    }
+    return $db;
 }
 
 /** Есть ли в базе doc-akt таблицы employees и departments и колонка login. */

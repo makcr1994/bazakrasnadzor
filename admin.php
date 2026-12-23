@@ -53,6 +53,11 @@ try {
 // ===== ОБРАБОТКА POST-ЗАПРОСА =====
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification'])) {
+    if (!csrf_valid($_POST['csrf'] ?? null)) {
+        $_SESSION['error_message'] = 'Недействительный CSRF-токен. Обновите страницу и повторите.';
+        header('Location: /admin.php');
+        exit();
+    }
     $new_message = trim($_POST['message'] ?? '');
     $new_expires_at = !empty($_POST['expires_at']) ? $_POST['expires_at'] : null;
     $new_is_active = isset($_POST['is_active']) ? 1 : 0;
@@ -134,6 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_notification']))
                 <?php endif; ?>
         
                     <form method="POST" class="notification-form">
+                            <input type="hidden" name="csrf" value="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                         <div class="form-group">
                             <label for="message">Текст уведомления:</label>
                             <textarea 

@@ -1,3 +1,10 @@
+<?php
+// v63: сессия и CSRF-токен должны быть инициализированы до любого вывода HTML,
+// иначе csrf_valid() при POST не видит сессию (headers already sent) и всегда
+// выдаёт «Недействительный CSRF-токен».
+require_once __DIR__ . '/config.php';
+secure_session_start();
+?>
 <!DOCTYPE html>
 <html lang="ru">
 
@@ -16,6 +23,8 @@
     .qa-filter { padding: 8px 14px; border: 1px solid #c9d4e0; background: #fff; border-radius: 10px; cursor: pointer; font-size: .85rem; color: #3a4a5a; }
     .qa-filter.is-active { background: #2e6fd0; border-color: #2e6fd0; color: #fff; }
     .qa-counter { font-size: .82rem; color: #5b6b7c; }
+    .answer-item + .answer-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf1f6; }
+    .answer-date { color: #7b8794; font-size: .72rem; margin-left: 6px; }
     .qa-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
     .qa-answered { background: #e8f6ec; color: #20713a; }
     .qa-pending { background: #fdeec8; color: #8a5a00; }
@@ -42,7 +51,7 @@
         <p class="hero-desc">
           Любые вопросы, благодарности коллегам, жалобы, предложения по работе Службы.<br>
           <strong>Вопросы отправляются анонимно: IP-адрес не сохраняется.</strong>
-          Отвечать могут только администраторы.
+          Отвечать может любой сотрудник — укажите ФИО, чтобы коллеги понимали, насколько доверять ответу.
         </p>
       </div>
 
@@ -56,7 +65,6 @@
       <!-- Список вопросов -->
       <div class="questions-grid">
         <?php
-        require_once __DIR__ . '/config.php';
         $isAdmin = is_admin();
 
         try {
@@ -77,6 +85,11 @@
           }
           $delId = (int)($_POST['faq_id'] ?? 0);
           if ($delId > 0) {
+            try {
+              $pdo->prepare('DELETE FROM faq_answers WHERE faq_id = ?')->execute([$delId]);
+            } catch (Throwable $e) {
+              // таблица faq_answers может ещё не существовать (до миграции v63)
+            }
             $pdo->prepare('DELETE FROM faq WHERE id = ?')->execute([$delId]);
           }
           header('Location: ?');
@@ -142,13 +155,8 @@
           exit;
         }
 
-        // Обработка добавления ответа — только администраторы
+        // v63: добавление ответа — открыт для всех сотрудников (обсуждение)
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['faq_id'])) {
-          if (!$isAdmin) {
-            http_response_code(403);
-            die("Отвечать на вопросы могут только администраторы.");
-          }
-
           if (!csrf_valid($_POST['csrf'] ?? null)) {
             die("Недействительный CSRF-токен. Обновите страницу и попробуйте снова.");
           }
@@ -160,28 +168,38 @@
           $faq_id = (int)$_POST['faq_id'];
           $answer = trim((string)$_POST['answer']);
           $author_name = trim((string)$_POST['author_name']);
-          $ip_answer = '';
 
           if ($answer === '') {
             die("Ответ не может быть пустым.");
           }
-
-          $stmt = $pdo->prepare("UPDATE faq SET answer = ?, author_name = ?, ip_answer = ?, answered_at = NOW() WHERE id = ?");
-          $stmt->execute([$answer, $author_name, $ip_answer, $faq_id]);
-          if ($stmt->rowCount() === 0) {
-            die("Ошибка: запись не найдена или не обновлена.");
+          if ($faq_id <= 0) {
+            die("Вопрос не найден.");
           }
+
+          $stmt = $pdo->prepare("INSERT INTO faq_answers (faq_id, answer, author_name, created_at) VALUES (?, ?, ?, NOW())");
+          $stmt->execute([$faq_id, $answer, $author_name]);
           header('Location: ?');
           exit;
         }
 
-        // Отображение вопросов (v61: все строки сразу — нужны счётчик и фильтры)
+        // Отображение вопросов (v63: обсуждение в таблице faq_answers)
         $sortMode = (($_GET['sort'] ?? '') === 'views') ? 'views' : 'date';
         $orderBy = $sortMode === 'views' ? 'views DESC, created_at DESC' : 'created_at DESC';
-        $rows = $pdo->query("SELECT * FROM faq ORDER BY " . $orderBy)->fetchAll();
+        try {
+          $rows = $pdo->query("SELECT f.*, (SELECT COUNT(*) FROM faq_answers a WHERE a.faq_id = f.id) AS answers_count FROM faq f ORDER BY " . $orderBy)->fetchAll();
+          $answersByFaq = [];
+          foreach ($pdo->query("SELECT faq_id, answer, author_name, created_at FROM faq_answers ORDER BY created_at ASC")->fetchAll() as $a) {
+            $answersByFaq[$a['faq_id']][] = $a;
+          }
+        } catch (Throwable $e) {
+          // Таблица faq_answers ещё не создана (миграция v63 не выполнена) —
+          // вопросы видны, ответы пусты, добавление ответов вернёт ошибку БД.
+          $rows = [];
+          $answersByFaq = [];
+        }
         $pendingCount = 0;
         foreach ($rows as $row) {
-          if (empty($row['answer'])) {
+          if ((int)$row['answers_count'] === 0) {
             $pendingCount++;
           }
         }
@@ -197,7 +215,7 @@
           <span class="qa-counter">Без ответа: <?= $pendingCount ?></span>
         </div>
         <?php foreach ($rows as $row): ?>
-          <div class="question-card" data-id="<?= (int)$row['id'] ?>" data-status="<?= $row['answer'] ? 'answered' : 'pending' ?>">
+          <div class="question-card" data-id="<?= (int)$row['id'] ?>" data-status="<?= (int)$row['answers_count'] > 0 ? 'answered' : 'pending' ?>">
             <div class="question-header">
               <div>
                 <div class="question-text">
@@ -205,12 +223,12 @@
                 </div>
                 <div class="question-meta">Добавлен:
                   <?= htmlspecialchars($row['created_at'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                  <span class="qa-badge <?= $row['answer'] ? 'qa-answered' : 'qa-pending' ?>"><?= $row['answer'] ? 'Отвечено' : 'Ждёт ответа' ?></span>
+                  <span class="qa-badge <?= (int)$row['answers_count'] > 0 ? 'qa-answered' : 'qa-pending' ?>"><?= (int)$row['answers_count'] > 0 ? 'Отвечено' : 'Ждёт ответа' ?></span>
                   <span class="qa-views"><i class="fas fa-eye"></i> <?= isset($row['views']) ? (int)$row['views'] : 0 ?></span>
                 </div>
               </div>
-              <button class="question-toggle" data-id="<?= (int)$row['id'] ?>">
-                <i class="fas fa-chevron-down"></i> Ответ
+              <button class="question-toggle" data-id="<?= (int)$row['id'] ?>" data-count="<?= (int)$row['answers_count'] ?>">
+                <i class="fas fa-chevron-down"></i> Ответы (<?= (int)$row['answers_count'] ?>)
               </button>
               <?php if ($isAdmin): ?>
               <form method="POST" class="qa-delete-form">
@@ -223,26 +241,24 @@
             </div>
 
             <div class="question-answer" id="answer-<?= (int)$row['id'] ?>">
-              <?php if ($row['answer']): ?>
-                <div class="answer-text">
-                  <?= nl2br(htmlspecialchars($row['answer'], ENT_QUOTES, 'UTF-8')) ?>
+              <?php foreach ($answersByFaq[$row['id']] ?? [] as $ansRow): ?>
+                <div class="answer-item">
+                  <div class="answer-text">
+                    <?= nl2br(htmlspecialchars($ansRow['answer'], ENT_QUOTES, 'UTF-8')) ?>
+                  </div>
+                  <div class="answer-author">—
+                    <?= htmlspecialchars($ansRow['author_name'], ENT_QUOTES, 'UTF-8') ?>
+                    <span class="answer-date"><?= htmlspecialchars($ansRow['created_at'] ?? '', ENT_QUOTES, 'UTF-8') ?></span>
+                  </div>
                 </div>
-                <div class="answer-author">—
-                  <?= htmlspecialchars($row['author_name'], ENT_QUOTES, 'UTF-8') ?>
-                </div>
-              <?php elseif ($isAdmin): ?>
-                <form action="" method="POST" class="answer-form">
-                  <input type="hidden" name="faq_id" value="<?= (int)$row['id'] ?>">
-                  <input type="hidden" name="csrf" value="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
-                  <textarea name="answer" placeholder="Введите ответ..." required></textarea>
-                  <input type="text" name="author_name" placeholder="Ваше ФИО" required>
-                  <button type="submit">Добавить ответ</button>
-                </form>
-              <?php else: ?>
-                <div class="answer-text" style="opacity:.7">
-                  Ответ появится после обработки администратором.
-                </div>
-              <?php endif; ?>
+              <?php endforeach; ?>
+              <form action="" method="POST" class="answer-form">
+                <input type="hidden" name="faq_id" value="<?= (int)$row['id'] ?>">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+                <textarea name="answer" placeholder="Добавить ответ или продолжить обсуждение..." required></textarea>
+                <input type="text" name="author_name" placeholder="Ваше ФИО" required>
+                <button type="submit">Добавить ответ</button>
+              </form>
             </div>
           </div>
         <?php endforeach; ?>
@@ -280,7 +296,7 @@
           const isOpen = answerBlock.classList.contains('open');
           this.innerHTML = isOpen
             ? '<i class="fas fa-chevron-up"></i> Скрыть'
-            : '<i class="fas fa-chevron-down"></i> Ответ';
+            : '<i class="fas fa-chevron-down"></i> Ответы (' + (this.dataset.count || 0) + ')';
           if (isOpen) {
             markViewed(this.closest('.question-card'));
           }

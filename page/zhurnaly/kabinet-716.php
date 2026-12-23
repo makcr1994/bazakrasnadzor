@@ -211,6 +211,21 @@ $meLogin = (string)($currentUser['login'] ?? '');
             calendar.refetchEvents();
         }
 
+        // ISO-строки из API («…T09:00:00+07:00») парсим напрямую, из подстрок:
+        // так «настенное» время не зависит ни от зоны браузера, ни от Date-объектов.
+        function parseIso(s) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(s || '');
+            return m ? { y: +m[1], mo: +m[2], d: +m[3], h: +m[4], mi: +m[5] } : null;
+        }
+        function wallTimeIso(s) {
+            const p = parseIso(s);
+            return p ? pad2(p.h) + ':' + pad2(p.mi) : '--:--';
+        }
+        function wallDateIso(s) {
+            const p = parseIso(s);
+            return p ? pad2(p.d) + '.' + pad2(p.mo) + '.' + p.y : '';
+        }
+
         function renderMyBookings(events) {
             const panel = document.getElementById('myBookingsPanel');
             const box = document.getElementById('myBookings');
@@ -224,7 +239,7 @@ $meLogin = (string)($currentUser['login'] ?? '');
             mine.forEach(e => {
                 const row = document.createElement('div');
                 row.className = 'cal-booking';
-                const when = wallDate(e.start) + ' ' + wallTime(e.start) + '–' + wallTime(e.end);
+                const when = wallDateIso(e.start) + ' ' + wallTimeIso(e.start) + '–' + wallTimeIso(e.end);
                 row.innerHTML = '<span class="cal-booking-when">' + when + '</span>' +
                                 '<span class="cal-booking-title"></span>' +
                                 '<button type="button" class="cal-cancel">Отменить</button>';

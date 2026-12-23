@@ -5,12 +5,6 @@ require_once __DIR__ . '/../../auth.php';
 
 // Константы подключения к базе данных
 require_once __DIR__ . '/../../config.php';
-// LDAP-параметры
-const LDAP_HOST = 'srv-dcwsus.krasnadzor.local';
-const LDAP_BASE_DN = 'OU=Krasnadzor,DC=krasnadzor,DC=local';
-const LDAP_USER = 'ldap@krasnadzor.local';   // например, 'krasnadzor\admin' или 'cn=admin,dc=...'
-const LDAP_PASS = 'Krasnadzor123';
-
 // Включаем отображение ошибок PHP для диагностики
 ini_set('display_errors', 0);
 error_reporting(E_ALL);
@@ -88,10 +82,29 @@ try {
         $sort_dir = 'desc';
     }
     
-        // Подсчёт общего количества записей (для пагинации)
-    $countSql = "SELECT COUNT(*) FROM records";
-    $countStmt = $pdo->prepare($countSql);
-    $countStmt->execute();
+        // Фильтры (v61): поиск по ФИО и период даты отсутствия
+    $q = trim((string)($_GET['q'] ?? ''));
+    $dateFrom = trim((string)($_GET['date_from'] ?? ''));
+    $dateTo = trim((string)($_GET['date_to'] ?? ''));
+    $where = [];
+    $params = [];
+    if ($q !== '') {
+        $where[] = 'full_name LIKE :q';
+        $params[':q'] = '%' . $q . '%';
+    }
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+        $where[] = 'date_absence >= :date_from';
+        $params[':date_from'] = $dateFrom;
+    }
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+        $where[] = 'date_absence <= :date_to';
+        $params[':date_to'] = $dateTo;
+    }
+    $whereSql = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
+
+    // Подсчёт общего количества записей с учётом фильтров (для пагинации)
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM records" . $whereSql);
+    $countStmt->execute($params);
     $total = (int)$countStmt->fetchColumn();
     
     $perPage = 100;
@@ -143,8 +156,11 @@ try {
     
     $paginationPages = getPaginationPages($page, $totalPages, 2);
     // Запрос для получения данных с сортировкой    
-    $sql = "SELECT * FROM records ORDER BY $sort_by $sort_dir LIMIT :limit OFFSET :offset";
+    $sql = "SELECT * FROM records" . $whereSql . " ORDER BY $sort_by $sort_dir LIMIT :limit OFFSET :offset";
     $stmt = $pdo->prepare($sql);
+    foreach ($params as $pk => $pv) {
+        $stmt->bindValue($pk, $pv);
+    }
     $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
@@ -186,6 +202,28 @@ try {
         <div class="btn-center">
             <a href="zhurnal-otsutstviya.php" class="action-btn reset"><i class="fas fa-undo"></i> Сбросить фильтры</a>
             <button class="action-btn" onclick="toggleForm()"><i class="fas fa-plus"></i> Создать заявку</button>
+        </div>
+
+        <!-- Фильтры журнала (v61) -->
+        <div class="card-sotrud">
+            <h3 class="card-title"><i class="fas fa-filter icon-accent"></i> Фильтры</h3>
+            <form method="GET" class="filter-form">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>ФИО содержит:</label>
+                        <input type="text" name="q" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>" placeholder="Иванов">
+                    </div>
+                    <div class="form-group">
+                        <label>Дата отсутствия с:</label>
+                        <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom, ENT_QUOTES, 'UTF-8') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>Дата отсутствия по:</label>
+                        <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo, ENT_QUOTES, 'UTF-8') ?>">
+                    </div>
+                </div>
+                <button type="submit" class="action-btn"><i class="fas fa-search"></i> Применить</button>
+            </form>
         </div>
 
         <!-- Карточка создания заявки -->
@@ -240,25 +278,25 @@ try {
                 <table class="sotrud-table">
                     <thead>
                         <tr>
-                            <th onclick="sortTable('date_entry')">Дата и время внесения
+                            <th data-sort="date_entry">Дата и время внесения
                                 <?= $sort_by === 'date_entry' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('date_absence')">Дата отсутствия
+                            <th data-sort="date_absence">Дата отсутствия
                                 <?= $sort_by === 'date_absence' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('departure_time')">Время отбытия
+                            <th data-sort="departure_time">Время отбытия
                                 <?= $sort_by === 'departure_time' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('arrival_time')">Время прибытия
+                            <th data-sort="arrival_time">Время прибытия
                                 <?= $sort_by === 'arrival_time' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('full_name')">ФИО
+                            <th data-sort="full_name">ФИО
                                 <?= $sort_by === 'full_name' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('organization')">Организация
+                            <th data-sort="organization">Организация
                                 <?= $sort_by === 'organization' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
-                            <th onclick="sortTable('address')">Адрес
+                            <th data-sort="address">Адрес
                                 <?= $sort_by === 'address' ? ($sort_dir === 'asc' ? '↑' : '↓') : '' ?>
                             </th>
                         </tr>
@@ -377,6 +415,11 @@ try {
 
             window.location.href = url.toString();
         }
+
+        // Сортировка по клику на заголовок (v61: без inline onclick)
+        document.querySelectorAll('th[data-sort]').forEach(function (th) {
+            th.addEventListener('click', function () { sortTable(th.dataset.sort); });
+        });
         
         document.addEventListener('DOMContentLoaded', function() {
         const notification = document.getElementById('notification');

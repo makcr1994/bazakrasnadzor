@@ -8,7 +8,10 @@
   <?php include 'head_end.php'; ?>
   <style>
     .qa-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 0 0 18px; }
-    .qa-toolbar input[type="text"] { flex: 1 1 240px; min-width: 220px; padding: 10px 14px; border: 1px solid #c9d4e0; border-radius: 10px; font-size: .92rem; }
+    .qa-views { color: #5b6b7c; font-size: .75rem; margin-left: 8px; white-space: nowrap; }
+    .qa-delete-form { display: inline; margin-left: 8px; }
+    .qa-delete-btn { border: 0; background: transparent; color: #c0392b; cursor: pointer; font-size: .85rem; padding: 4px 6px; }
+    .qa-delete-btn:hover { color: #8b1e12; }
     .qa-filters { display: flex; gap: 6px; }
     .qa-filter { padding: 8px 14px; border: 1px solid #c9d4e0; background: #fff; border-radius: 10px; cursor: pointer; font-size: .85rem; color: #3a4a5a; }
     .qa-filter.is-active { background: #2e6fd0; border-color: #2e6fd0; color: #fff; }
@@ -61,6 +64,23 @@
         } catch (\PDOException $e) {
           error_log('announcements db: ' . $e->getMessage());
           die("Сервис временно недоступен. Попробуйте позже.");
+        }
+
+        // v62: удаление вопроса — только администратор
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_faq') {
+          if (!$isAdmin) {
+            http_response_code(403);
+            die("Удалять вопросы могут только администраторы.");
+          }
+          if (!csrf_valid($_POST['csrf'] ?? null)) {
+            die("Недействительный CSRF-токен. Обновите страницу и попробуйте снова.");
+          }
+          $delId = (int)($_POST['faq_id'] ?? 0);
+          if ($delId > 0) {
+            $pdo->prepare('DELETE FROM faq WHERE id = ?')->execute([$delId]);
+          }
+          header('Location: ?');
+          exit;
         }
 
         // Обработка отправки вопроса
@@ -156,7 +176,9 @@
         }
 
         // Отображение вопросов (v61: все строки сразу — нужны счётчик и фильтры)
-        $rows = $pdo->query("SELECT * FROM faq ORDER BY created_at DESC")->fetchAll();
+        $sortMode = (($_GET['sort'] ?? '') === 'views') ? 'views' : 'date';
+        $orderBy = $sortMode === 'views' ? 'views DESC, created_at DESC' : 'created_at DESC';
+        $rows = $pdo->query("SELECT * FROM faq ORDER BY " . $orderBy)->fetchAll();
         $pendingCount = 0;
         foreach ($rows as $row) {
           if (empty($row['answer'])) {
@@ -164,18 +186,17 @@
           }
         }
         ?>
-        <!-- Панель поиска и фильтров (v61) -->
+        <!-- Панель фильтров (v62) -->
         <div class="qa-toolbar">
-          <input type="text" id="qaSearch" placeholder="Поиск по вопросам...">
           <div class="qa-filters">
-            <button type="button" class="qa-filter is-active" data-filter="all">Все</button>
+            <button type="button" class="qa-filter <?= $sortMode === 'views' ? '' : 'is-active' ?>" data-filter="all">Все</button>
             <button type="button" class="qa-filter" data-filter="pending">Без ответа</button>
             <button type="button" class="qa-filter" data-filter="answered">С ответом</button>
+            <button type="button" class="qa-filter <?= $sortMode === 'views' ? 'is-active' : '' ?>" data-sort="views"><i class="fas fa-fire"></i> Популярные</button>
           </div>
           <span class="qa-counter">Без ответа: <?= $pendingCount ?></span>
         </div>
         <?php foreach ($rows as $row): ?>
-          ?>
           <div class="question-card" data-id="<?= (int)$row['id'] ?>" data-status="<?= $row['answer'] ? 'answered' : 'pending' ?>">
             <div class="question-header">
               <div>
@@ -185,11 +206,20 @@
                 <div class="question-meta">Добавлен:
                   <?= htmlspecialchars($row['created_at'] ?? '', ENT_QUOTES, 'UTF-8') ?>
                   <span class="qa-badge <?= $row['answer'] ? 'qa-answered' : 'qa-pending' ?>"><?= $row['answer'] ? 'Отвечено' : 'Ждёт ответа' ?></span>
+                  <span class="qa-views"><i class="fas fa-eye"></i> <?= isset($row['views']) ? (int)$row['views'] : 0 ?></span>
                 </div>
               </div>
               <button class="question-toggle" data-id="<?= (int)$row['id'] ?>">
                 <i class="fas fa-chevron-down"></i> Ответ
               </button>
+              <?php if ($isAdmin): ?>
+              <form method="POST" class="qa-delete-form">
+                <input type="hidden" name="action" value="delete_faq">
+                <input type="hidden" name="faq_id" value="<?= (int)$row['id'] ?>">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+                <button type="submit" class="qa-delete-btn" title="Удалить вопрос"><i class="fas fa-trash"></i></button>
+              </form>
+              <?php endif; ?>
             </div>
 
             <div class="question-answer" id="answer-<?= (int)$row['id'] ?>">
@@ -247,9 +277,13 @@
         const answerBlock = document.getElementById('answer-' + id);
         if (answerBlock) {
           answerBlock.classList.toggle('open');
-          this.innerHTML = answerBlock.classList.contains('open')
+          const isOpen = answerBlock.classList.contains('open');
+          this.innerHTML = isOpen
             ? '<i class="fas fa-chevron-up"></i> Скрыть'
             : '<i class="fas fa-chevron-down"></i> Ответ';
+          if (isOpen) {
+            markViewed(this.closest('.question-card'));
+          }
         }
       });
     });
@@ -284,29 +318,49 @@
       if (e.target === modal) modal.classList.remove('active');
     });
 
-    // Поиск и фильтры (v61)
-    const qaSearch = document.getElementById('qaSearch');
+    // Фильтры, просмотры и удаление (v62)
     const qaCards = Array.prototype.slice.call(document.querySelectorAll('.question-card'));
     let qaFilter = 'all';
     function applyQaFilters() {
-      const term = (qaSearch.value || '').trim().toLowerCase();
       qaCards.forEach(function (card) {
-        const textEl = card.querySelector('.question-text');
-        const text = textEl ? textEl.textContent.toLowerCase() : '';
-        const okTerm = term === '' || text.indexOf(term) !== -1;
-        const okFilter = qaFilter === 'all' || card.dataset.status === qaFilter;
-        card.style.display = (okTerm && okFilter) ? '' : 'none';
+        card.style.display = (qaFilter === 'all' || card.dataset.status === qaFilter) ? '' : 'none';
       });
     }
-    if (qaSearch) {
-      qaSearch.addEventListener('input', applyQaFilters);
-    }
-    document.querySelectorAll('.qa-filter').forEach(function (btn) {
+    document.querySelectorAll('.qa-filter[data-filter]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        document.querySelectorAll('.qa-filter').forEach(function (b) { b.classList.remove('is-active'); });
+        document.querySelectorAll('.qa-filter[data-filter]').forEach(function (b) { b.classList.remove('is-active'); });
         btn.classList.add('is-active');
         qaFilter = btn.dataset.filter;
         applyQaFilters();
+      });
+    });
+    document.querySelectorAll('.qa-sort-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        window.location.href = btn.classList.contains('is-active') ? '?' : '?sort=views';
+      });
+    });
+
+    // Просмотры: один вопрос — не более одного просмотра за сессию браузера
+    function markViewed(card) {
+      if (!card) return;
+      const id = card.dataset.id;
+      if (!id) return;
+      let seen = [];
+      try { seen = JSON.parse(sessionStorage.getItem('qa_viewed') || '[]'); } catch (e) { seen = []; }
+      if (seen.indexOf(id) !== -1) return;
+      seen.push(id);
+      try { sessionStorage.setItem('qa_viewed', JSON.stringify(seen)); } catch (e) {}
+      const fd = new FormData();
+      fd.append('id', id);
+      fetch('/qa_view.php', { method: 'POST', body: fd }).catch(function () {});
+    }
+
+    // Удаление вопроса — с подтверждением
+    document.querySelectorAll('.qa-delete-form').forEach(function (form) {
+      form.addEventListener('submit', function (e) {
+        if (!window.confirm('Удалить вопрос без возможности восстановления?')) {
+          e.preventDefault();
+        }
       });
     });
   </script>

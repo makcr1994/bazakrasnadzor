@@ -180,6 +180,19 @@ try {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Журнал отсутствия | База знаний</title>
     <?php include __DIR__ . '/../../head_end.php'; ?>
+    <style>
+        .abs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px;
+                       padding: 10px 14px; background: #fff; border: 1px solid #e3e8f0; border-radius: 12px;
+                       font-size: .85rem; }
+        .abs-filters > .fas { color: #4a7dd4; }
+        .abs-filters input[type="text"] { width: 220px; max-width: 45vw; padding: 7px 10px;
+                       border: 1px solid #c9d4e0; border-radius: 8px; font-size: .85rem; }
+        .abs-filters input[type="date"] { padding: 6px 8px; border: 1px solid #c9d4e0; border-radius: 8px; font-size: .85rem; }
+        .abs-filters label { color: #5b6b7c; }
+        .abs-filters-btn { margin-left: auto; padding: 8px 16px; border: 0; border-radius: 8px;
+                       background: #2e6fd0; color: #fff; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+        .abs-filters-btn:hover { background: #255cb3; }
+    </style>
 </head>
 
 
@@ -204,27 +217,16 @@ try {
             <button class="action-btn" onclick="toggleForm()"><i class="fas fa-plus"></i> Создать заявку</button>
         </div>
 
-        <!-- Фильтры журнала (v61) -->
-        <div class="card-sotrud">
-            <h3 class="card-title"><i class="fas fa-filter icon-accent"></i> Фильтры</h3>
-            <form method="GET" class="filter-form">
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>ФИО содержит:</label>
-                        <input type="text" name="q" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>" placeholder="Иванов">
-                    </div>
-                    <div class="form-group">
-                        <label>Дата отсутствия с:</label>
-                        <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom, ENT_QUOTES, 'UTF-8') ?>">
-                    </div>
-                    <div class="form-group">
-                        <label>Дата отсутствия по:</label>
-                        <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo, ENT_QUOTES, 'UTF-8') ?>">
-                    </div>
-                </div>
-                <button type="submit" class="action-btn"><i class="fas fa-search"></i> Применить</button>
-            </form>
-        </div>
+        <!-- Фильтры журнала (v62: компактная строка) -->
+        <form method="GET" class="abs-filters">
+            <i class="fas fa-filter"></i>
+            <input type="text" name="q" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>" placeholder="ФИО содержит...">
+            <label>с</label>
+            <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom, ENT_QUOTES, 'UTF-8') ?>">
+            <label>по</label>
+            <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo, ENT_QUOTES, 'UTF-8') ?>">
+            <button type="submit" class="abs-filters-btn"><i class="fas fa-search"></i> Найти</button>
+        </form>
 
         <!-- Карточка создания заявки -->
         <div class="card-sotrud" id="request-card" style="display: none;">

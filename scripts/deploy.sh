@@ -14,6 +14,7 @@ rsync -rlptD --delete \
   --exclude='*.ini' \
   --exclude='*.example' \
   --exclude='scripts/' \
+  --exclude='tests/' \
   --exclude='GIT.md' \
   --exclude='.gitignore' \
   "$SRC"/ "$DOCROOT"/

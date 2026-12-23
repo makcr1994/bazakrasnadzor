@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# agent_channel.sh v1.4 — канал «Алиса ↔ сервер» для портала baza1
+# agent_channel.sh v1.4.1 — канал «Алиса ↔ сервер» для портала baza1
 #   v1.3.1 (22.12.2026): в PATCH auto — зеркальный push в GitHub
 #   (если есть /etc/baza/github_token: строка 1 = PAT, строка 2 = URL репо);
 #   новая команда GITHUB push|status.
@@ -258,9 +258,10 @@ except Exception:
 if not isinstance(data,list) or not data:
     print("  (jobs нет)")
 for j in data:
-    print("  #%s | %s | %s | %ss" % (
+    dur = j.get("duration")
+    print("  #%s | %s | %s | %s | %ss" % (
         j.get("id"), j.get("name"), j.get("stage"), j.get("status"),
-        j.get("duration") if j.get("duration") is not None else "-"))
+        dur if dur is not None else "-"))
 '
 }
 

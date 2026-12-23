@@ -181,9 +181,13 @@ $meLogin = (string)($currentUser['login'] ?? '');
             return `${pad2(dt.getUTCDate())}.${pad2(dt.getUTCMonth() + 1)}.${dt.getUTCFullYear()}`;
         }
 
-        function isMine(ev) {
-            const p = ev.extendedProps || {};
-            return (p.login && p.login === MY_LOGIN) || (!p.login && p.author === MY_NAME);
+        function isMine(obj) {
+            // FullCalendar оборачивает данные события в extendedProps,
+            // сырые записи с API — нет: читаем оба варианта.
+            const p = obj.extendedProps || obj;
+            return p.mine === true
+                || (p.login && p.login === MY_LOGIN)
+                || (!p.login && p.author === MY_NAME);
         }
 
         function showError(msg) {

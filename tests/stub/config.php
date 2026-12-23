@@ -1,8 +1,8 @@
 <?php
-// Тестовая заглушка config.php для smoke-пайплайна GitLab (v68.8).
-// НЕ для продакшена: db() отдаёт SQLite в памяти с фикстурами.
-// Функции auth_mode()/portal_smtp_config() НЕ объявляются здесь:
-// они приходят из реального lib/site_settings.php.
+// Тестовая заглушка config.php для smoke-пайплайна GitLab (v68.11).
+// НЕ для продакшена.
+// База — файл SQLite рядом с заглушкой (php -S переживает запросы,
+// а in-memory база сбрасывается на каждом запросе и POST-данные теряются).
 declare(strict_types=1);
 
 error_reporting(E_ALL);
@@ -18,12 +18,17 @@ if (!function_exists('db')) {
         if ($pdo !== null) {
             return $pdo;
         }
-        $pdo = new PDO('sqlite::memory:');
+        $path = __DIR__ . '/smoke.sqlite';
+        $fresh = !file_exists($path);
+        $pdo = new PDO('sqlite:' . $path);
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         // NOW() как в MySQL (используется в INSERT faq_answers)
         $pdo->sqliteCreateFunction('NOW', function () {
             return date('Y-m-d H:i:s');
         });
+        if (!$fresh) {
+            return $pdo;
+        }
         $pdo->exec('CREATE TABLE faq (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             question TEXT NOT NULL,

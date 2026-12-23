@@ -4,6 +4,8 @@
 // выдаёт «Недействительный CSRF-токен».
 require_once __DIR__ . '/config.php';
 secure_session_start();
+require_once __DIR__ . '/auth.php';
+$myFullName = trim((string)($currentUser['full_name'] ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="ru">
@@ -51,7 +53,7 @@ secure_session_start();
         <p class="hero-desc">
           Любые вопросы, благодарности коллегам, жалобы, предложения по работе Службы.<br>
           <strong>Вопросы отправляются анонимно: IP-адрес не сохраняется.</strong>
-          Отвечать может любой сотрудник — укажите ФИО, чтобы коллеги понимали, насколько доверять ответу.
+          Отвечать может любой сотрудник — ФИО подставляется автоматически из справочника.
         </p>
       </div>
 
@@ -92,7 +94,7 @@ secure_session_start();
             }
             $pdo->prepare('DELETE FROM faq WHERE id = ?')->execute([$delId]);
           }
-          header('Location: ?');
+          header('Location: /announcements.php');
           exit;
         }
 
@@ -151,7 +153,7 @@ secure_session_start();
             error_log('announcements notify: ' . $e->getMessage());
           }
 
-          header('Location: ?');
+          header('Location: /announcements.php');
           exit;
         }
 
@@ -167,7 +169,9 @@ secure_session_start();
 
           $faq_id = (int)$_POST['faq_id'];
           $answer = trim((string)$_POST['answer']);
-          $author_name = trim((string)$_POST['author_name']);
+          // v64: ФИО берём из справочника по текущему логину (подделать нельзя),
+          // ручной ввод — только если сотрудник не найден в кеше.
+          $author_name = ($myFullName !== '') ? $myFullName : trim((string)$_POST['author_name']);
 
           if ($answer === '') {
             die("Ответ не может быть пустым.");
@@ -178,28 +182,27 @@ secure_session_start();
 
           $stmt = $pdo->prepare("INSERT INTO faq_answers (faq_id, answer, author_name, created_at) VALUES (?, ?, ?, NOW())");
           $stmt->execute([$faq_id, $answer, $author_name]);
-          header('Location: ?');
+          header('Location: /announcements.php');
           exit;
         }
 
-        // Отображение вопросов (v63: обсуждение в таблице faq_answers)
+        // Отображение вопросов (v64: список faq не зависит от таблицы ответов)
         $sortMode = (($_GET['sort'] ?? '') === 'views') ? 'views' : 'date';
         $orderBy = $sortMode === 'views' ? 'views DESC, created_at DESC' : 'created_at DESC';
+        $rows = $pdo->query("SELECT * FROM faq ORDER BY " . $orderBy)->fetchAll();
+        $answersByFaq = [];
         try {
-          $rows = $pdo->query("SELECT f.*, (SELECT COUNT(*) FROM faq_answers a WHERE a.faq_id = f.id) AS answers_count FROM faq f ORDER BY " . $orderBy)->fetchAll();
-          $answersByFaq = [];
           foreach ($pdo->query("SELECT faq_id, answer, author_name, created_at FROM faq_answers ORDER BY created_at ASC")->fetchAll() as $a) {
-            $answersByFaq[$a['faq_id']][] = $a;
+            $answersByFaq[(int)$a['faq_id']][] = $a;
           }
         } catch (Throwable $e) {
           // Таблица faq_answers ещё не создана (миграция v63 не выполнена) —
           // вопросы видны, ответы пусты, добавление ответов вернёт ошибку БД.
-          $rows = [];
           $answersByFaq = [];
         }
         $pendingCount = 0;
         foreach ($rows as $row) {
-          if ((int)$row['answers_count'] === 0) {
+          if (count($answersByFaq[(int)$row['id']] ?? []) === 0) {
             $pendingCount++;
           }
         }
@@ -215,7 +218,8 @@ secure_session_start();
           <span class="qa-counter">Без ответа: <?= $pendingCount ?></span>
         </div>
         <?php foreach ($rows as $row): ?>
-          <div class="question-card" data-id="<?= (int)$row['id'] ?>" data-status="<?= (int)$row['answers_count'] > 0 ? 'answered' : 'pending' ?>">
+          <?php $rowAnswerCount = count($answersByFaq[(int)$row['id']] ?? []); ?>
+          <div class="question-card" data-id="<?= (int)$row['id'] ?>" data-status="<?= $rowAnswerCount > 0 ? 'answered' : 'pending' ?>">
             <div class="question-header">
               <div>
                 <div class="question-text">
@@ -223,12 +227,12 @@ secure_session_start();
                 </div>
                 <div class="question-meta">Добавлен:
                   <?= htmlspecialchars($row['created_at'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                  <span class="qa-badge <?= (int)$row['answers_count'] > 0 ? 'qa-answered' : 'qa-pending' ?>"><?= (int)$row['answers_count'] > 0 ? 'Отвечено' : 'Ждёт ответа' ?></span>
+                  <span class="qa-badge <?= $rowAnswerCount > 0 ? 'qa-answered' : 'qa-pending' ?>"><?= $rowAnswerCount > 0 ? 'Отвечено' : 'Ждёт ответа' ?></span>
                   <span class="qa-views"><i class="fas fa-eye"></i> <?= isset($row['views']) ? (int)$row['views'] : 0 ?></span>
                 </div>
               </div>
-              <button class="question-toggle" data-id="<?= (int)$row['id'] ?>" data-count="<?= (int)$row['answers_count'] ?>">
-                <i class="fas fa-chevron-down"></i> Ответы (<?= (int)$row['answers_count'] ?>)
+              <button class="question-toggle" data-id="<?= (int)$row['id'] ?>" data-count="<?= $rowAnswerCount ?>">
+                <i class="fas fa-chevron-down"></i> Ответы (<?= $rowAnswerCount ?>)
               </button>
               <?php if ($isAdmin): ?>
               <form method="POST" class="qa-delete-form">
@@ -256,7 +260,11 @@ secure_session_start();
                 <input type="hidden" name="faq_id" value="<?= (int)$row['id'] ?>">
                 <input type="hidden" name="csrf" value="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                 <textarea name="answer" placeholder="Добавить ответ или продолжить обсуждение..." required></textarea>
+                <?php if ($myFullName !== ''): ?>
+                <input type="text" name="author_name" value="<?= htmlspecialchars($myFullName, ENT_QUOTES, 'UTF-8') ?>" readonly title="ФИО подставлено из справочника сотрудников">
+                <?php else: ?>
                 <input type="text" name="author_name" placeholder="Ваше ФИО" required>
+                <?php endif; ?>
                 <button type="submit">Добавить ответ</button>
               </form>
             </div>

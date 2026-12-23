@@ -56,8 +56,12 @@ function fail(string $msg, string $docroot, string $log): void
 }
 
 // --- docroot ---
+if (!is_file($ROOT . '/tests/stub/config.php') || !is_file($ROOT . '/tests/stub/auth.php')) {
+    fwrite(STDERR, "SMOKE FAIL: нет тестовых заглушек tests/stub/{config,auth}.php в репозитории\n");
+    exit(1);
+}
 copy_recursive($ROOT, $DOCROOT, ['.git', 'tests']);
-mkdir($DOCROOT . '/cache', 0777, true);
+@mkdir($DOCROOT . '/cache', 0777, true);
 copy($ROOT . '/tests/stub/config.php', $DOCROOT . '/config.php');
 copy($ROOT . '/tests/stub/auth.php', $DOCROOT . '/auth.php');
 
@@ -86,7 +90,7 @@ register_shutdown_function(function () use ($proc, $DOCROOT) {
 
 $cookie = '';
 
-function http_req(string $url, string &$cookie, ?array $post = null, string $bodyPath = ''): array
+function http_req(string $url, string &$cookie, ?array $post = null, ?string $bodyPath = null): array
 {
     $opts = ['http' => ['ignore_errors' => true, 'timeout' => 10, 'follow_location' => 0, 'max_redirects' => 1]];
     if ($cookie !== '') {
@@ -108,7 +112,7 @@ function http_req(string $url, string &$cookie, ?array $post = null, string $bod
             $cookie = trim($m[1]);
         }
     }
-    if ($bodyPath !== '') {
+    if ($bodyPath !== null) {
         file_put_contents($bodyPath, $body);
     }
     return [$code, $body];

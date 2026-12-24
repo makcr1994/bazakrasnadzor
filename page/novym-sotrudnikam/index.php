@@ -54,7 +54,7 @@ function nsh(?string $s): string
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 24px;
-            align-items: stretch;
+            align-items: start;
             grid-template-areas: "steps panel";
         }
 
@@ -67,17 +67,13 @@ function nsh(?string $s): string
             border-radius: 0;
             padding: 0;
             box-shadow: none;
-            display: flex;
-            flex-direction: column;
         }
 
         /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */
         .character-stage {
             position: relative;
             width: 100%;
-            height: auto;
-            min-height: 560px;
-            flex: 1 1 auto;
+            padding-bottom: 125%;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;

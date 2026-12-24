@@ -4,10 +4,10 @@
  *
  * Шаги задаются массивом $STEPS ниже. Чтобы добавить, изменить или удалить
  * шаг, достаточно поправить массив — вёрстку править не нужно: страница сама
- * перенумерует шаги, пересчитает «N из M» и подстроит одежду персонажа.
+ * перенумерует шаги, пересчитает «N из M» и меняет сцену персонажа.
  *
- * В 'desc' разрешён HTML (ссылки, <strong> и т.п.). Персонаж одевается по
- * прогрессу: пороги задаются в JS-конфиге DRESS_LAYERS ниже в файле
+ * В 'desc' разрешён HTML (ссылки, <strong> и т.п.). Картинки персонажа
+ * (сцены) задаются в JS-конфиге CHAR_SCENES ниже в файле
  * (комментарий с инструкцией там же).
  */
 
@@ -49,65 +49,68 @@ function nsh(?string $s): string
     <title>Новым сотрудникам | База знаний</title>
     <?php include __DIR__ . '/../../head_end.php'; ?>
     <style>
-        /* === Персонаж: одевается по прогрессу шагов === */
-        .character-wrapper {
-            position: fixed;
-            bottom: 100px;
-            right: 40px;
-            width: 180px;
-            height: 280px;
-            z-index: 999;
+        /* === Раскладка: слева шаги, справа персонаж === */
+        .page-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 400px;
+            gap: 32px;
+            align-items: start;
+            grid-template-areas: "steps panel";
         }
 
-        .character-wrapper .layer {
+        .col-steps { grid-area: steps; min-width: 0; }
+
+        .character-panel {
+            grid-area: panel;
+            position: sticky;
+            top: 96px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: 20px;
+            padding: 16px;
+            box-shadow: var(--shadow-card);
+        }
+
+        /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */
+        .character-stage {
+            position: relative;
+            width: 100%;
+            height: 460px;
+            border-radius: 14px;
+            overflow: hidden;
+            background: var(--bg-card);
+        }
+
+        .character-stage .scene-layer {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
-            object-fit: contain;
+            object-fit: cover;
             pointer-events: none;
-        }
-
-        .layer-body { z-index: 1; }
-
-        /* Слой одежды: скрыт до выполнения порога шагов */
-        .char-layer {
             opacity: 0;
-            transform: translateY(8px) scale(.98);
-            transition: opacity .45s ease, transform .45s ease;
+            transition: opacity .45s ease;
         }
 
-        .char-layer.on {
+        .character-stage .scene-layer.on {
             opacity: 1;
-            transform: none;
         }
 
-        /* === Панель прогресса === */
-        .character-progress {
-            position: fixed;
-            bottom: 60px;
-            right: 40px;
-            width: 180px;
-            z-index: 1000;
-            background: var(--bg-card);
-            border-radius: 12px;
-            padding: 12px 14px;
-            border: 1px solid var(--border-card);
-            box-shadow: var(--shadow-card);
-        }
+        /* === Панель прогресса (внутри character-panel) === */
+        .character-progress { margin-top: 12px; }
 
         .character-progress .label {
-            font-size: .7rem;
+            font-size: .78rem;
             color: var(--text-muted);
             text-align: center;
             display: block;
-            margin-bottom: 4px;
+            margin-bottom: 6px;
         }
 
         .character-progress .bar {
             width: 100%;
-            height: 4px;
+            height: 6px;
             background: var(--bg-hover);
             border-radius: 4px;
             overflow: hidden;
@@ -122,16 +125,17 @@ function nsh(?string $s): string
         }
 
         .character-progress .char-reset {
-            margin-top: 8px;
+            margin-top: 10px;
             width: 100%;
-            padding: 4px 8px;
-            font-size: .7rem;
+            padding: 8px 10px;
+            font-size: .8rem;
             background: var(--bg-input);
             color: var(--text-muted);
             border: 1px solid var(--accent-border);
             border-radius: 8px;
             cursor: pointer;
             font-family: inherit;
+            transition: background .2s ease, color .2s ease;
         }
 
         .character-progress .char-reset:hover {
@@ -139,13 +143,17 @@ function nsh(?string $s): string
             color: var(--text-body);
         }
 
-        /* === Шаги === */
+        /* Финальная отметка при полном прогрессе */
+        .character-progress.complete .label {
+            color: var(--color-success);
+        }
+
+        
+/* === Шаги === */
         .steps-grid {
             display: flex;
             flex-direction: column;
             gap: 16px;
-            max-width: 900px;
-            margin: 0 auto;
             padding-bottom: 60px;
         }
 
@@ -232,19 +240,20 @@ function nsh(?string $s): string
             text-decoration: underline;
         }
 
-        @media (max-width: 768px) {
-            .character-wrapper {
-                width: 120px;
-                height: 180px;
-                bottom: 80px;
-                right: 16px;
+        @media (max-width: 1024px) {
+            .page-layout {
+                grid-template-columns: 1fr;
+                grid-template-areas: "panel" "steps";
             }
 
-            .character-progress {
-                bottom: 40px;
-                right: 16px;
-                width: 130px;
-                padding: 8px 10px;
+            .character-panel {
+                position: static;
+                max-width: 420px;
+                margin: 0 auto 24px;
+            }
+
+            .character-stage {
+                height: 320px;
             }
 
             .step-desc {
@@ -268,44 +277,46 @@ function nsh(?string $s): string
 
     <main>
         <div class="container">
-            <div class="hero">
-                <div class="hero-tag"><i class="fas fa-user-graduate"></i> новым сотрудникам</div>
-                <h1 class="hero-title"><?= $STEPS_TOTAL ?> шагов <span class="hero-accent">для старта</span></h1>
-                <p class="hero-desc">Пошаговые инструкции при поступлении на работу</p>
-            </div>
-
-            <!-- Персонаж: базовый слой, одежда добавляется из JS-конфига по прогрессу -->
-            <div class="character-wrapper" id="characterContainer">
-                <img src="/img/body.png" class="layer layer-body" alt="">
-            </div>
-
-            <!-- Прогресс -->
-            <div class="character-progress" id="progressContainer">
-                <span class="label" id="progressLabel">Готово: 0 из <?= $STEPS_TOTAL ?></span>
-                <div class="bar">
-                    <div class="fill" id="progressFill"></div>
-                </div>
-                <button type="button" class="char-reset" id="charReset">Сбросить прогресс</button>
-            </div>
-
-            <!-- Шаги -->
-            <div class="steps-grid">
-                <?php foreach ($STEPS as $n => $step): ?>
-                    <div class="step-item">
-                        <div class="step-header">
-                            <div class="step-number"><?= (int)$n ?></div>
-                            <div class="step-title"><?= nsh($step['title']) ?></div>
-                            <label class="step-check">
-                                <input type="checkbox" data-step="<?= (int)$n ?>">
-                                Выполнено
-                            </label>
-                        </div>
-                        <div class="step-desc"><?= $step['desc'] ?></div>
+            <div class="page-layout">
+                <div class="col-steps">
+                    <div class="hero">
+                        <div class="hero-tag"><i class="fas fa-user-graduate"></i> новым сотрудникам</div>
+                        <h1 class="hero-title"><?= $STEPS_TOTAL ?> шагов <span class="hero-accent">для старта</span></h1>
+                        <p class="hero-desc">Пошаговые инструкции при поступлении на работу</p>
                     </div>
-                <?php endforeach; ?>
+
+                    <!-- Шаги -->
+                    <div class="steps-grid">
+<?php foreach ($STEPS as $n => $step): ?>
+                        <div class="step-item">
+                            <div class="step-header">
+                                <div class="step-number"><?= (int)$n ?></div>
+                                <div class="step-title"><?= nsh($step['title']) ?></div>
+                                <label class="step-check">
+                                    <input type="checkbox" data-step="<?= (int)$n ?>">
+                                    Выполнено
+                                </label>
+                            </div>
+                            <div class="step-desc"><?= $step['desc'] ?></div>
+                        </div>
+<?php endforeach; ?>
+                    </div>
+                </div>
+
+                <!-- Персонаж: сцены подставляются из JS-конфига по прогрессу -->
+                <aside class="character-panel">
+                    <div class="character-stage" id="characterContainer"></div>
+                    <div class="character-progress" id="progressContainer">
+                        <span class="label" id="progressLabel">Готово: 0 из <?= $STEPS_TOTAL ?></span>
+                        <div class="bar">
+                            <div class="fill" id="progressFill"></div>
+                        </div>
+                        <button type="button" class="char-reset" id="charReset">Сбросить прогресс</button>
+                    </div>
+                </aside>
             </div>
         </div>
-    </main>
+    </main>    </main>
 
     <?php include __DIR__ . '/../../footer.php'; ?>
 
@@ -316,20 +327,29 @@ function nsh(?string $s): string
             var STEPS_TOTAL = <?= (int)$STEPS_TOTAL ?>;
 
             /*
-             * ПОРОГИ ОДЕВАНИЯ.
-             * Слой появляется, когда выполнено >= afterSteps шагов.
-             * Добавить новую вещь: положи картинку-«полную версию» персонажа
-             * в /img/ и допиши строку в массив ниже, например:
-             *   { img: '/img/boots.png', afterSteps: 7 }
-             * Слои рисуются друг поверх друга (позже в списке — выше), поэтому
-             * порядок массива = порядок надевания. afterSteps: STEPS_TOTAL
-             * означает «надеть на последнем шаге».
+             * СЦЕНЫ ПЕРСОНАЖА.
+             * Видна одна картинка — этап, соответствующий прогрессу.
+             * Картинка выбирается как последний этап, у которого
+             * afterSteps <= число отмеченных шагов.
+             *
+             * Как добавить или поменять сцену:
+             * 1) положи файл в /img/onboarding/ (пропорция 4:5, прозрачный фон);
+             * 2) допиши/поменяй строку в массиве ниже. Порядок в массиве = порядок этапов.
+             *    afterSteps: 0 — базовая сцена, видна всегда;
+             *    afterSteps: 9 — финальная (показывается, когда отмечены все шаги).
+             * Количество сцен не обязано совпадать с числом шагов — прогресс
+             * «N из M» считается по массиву шагов, сцена подбирается по порогу.
              */
-            var DRESS_LAYERS = [
-                { img: '/img/shirt.png',  afterSteps: 2 },
-                { img: '/img/tie.png',    afterSteps: 4 },
-                { img: '/img/jacket.png', afterSteps: 6 },
-                { img: '/img/hat.png',    afterSteps: STEPS_TOTAL }
+            var CHAR_SCENES = [
+                { img: '/img/onboarding/01-base.png',     afterSteps: 0 },
+                { img: '/img/onboarding/02-boots.png',    afterSteps: 1 },
+                { img: '/img/onboarding/03-robe.png',     afterSteps: 2 },
+                { img: '/img/onboarding/04-helmet.png',   afterSteps: 3 },
+                { img: '/img/onboarding/05-tools.png',    afterSteps: 4 },
+                { img: '/img/onboarding/06-desk.png',     afterSteps: 5 },
+                { img: '/img/onboarding/07-phone.png',    afterSteps: 6 },
+                { img: '/img/onboarding/08-computer.png', afterSteps: 7 },
+                { img: '/img/onboarding/09-done.png',     afterSteps: 9 }
             ];
 
             var wrapper = document.getElementById('characterContainer');
@@ -337,17 +357,16 @@ function nsh(?string $s): string
             var label = document.getElementById('progressLabel');
             var resetBtn = document.getElementById('charReset');
 
-            // создаём слои одежды из конфига
-            var layers = [];
-            for (var i = 0; i < DRESS_LAYERS.length; i++) {
-                var after = DRESS_LAYERS[i].afterSteps === 'LAST' ? STEPS_TOTAL : DRESS_LAYERS[i].afterSteps;
+            // создаём сцены из конфига
+            var scenes = [];
+            for (var i = 0; i < CHAR_SCENES.length; i++) {
                 var img = document.createElement('img');
-                img.src = DRESS_LAYERS[i].img;
+                img.src = CHAR_SCENES[i].img;
                 img.alt = '';
-                img.className = 'layer char-layer';
-                img.style.zIndex = String(2 + i);
+                img.className = 'scene-layer';
+                img.id = 'charScene' + i;
                 wrapper.appendChild(img);
-                layers.push({ el: img, after: after });
+                scenes.push(img);
             }
 
             // отмеченные шаги — из localStorage
@@ -373,9 +392,14 @@ function nsh(?string $s): string
                 fill.style.width = Math.min(100, Math.round(n / STEPS_TOTAL * 100)) + '%';
                 label.textContent = (n >= STEPS_TOTAL) ? 'Полная форма!' : ('Готово: ' + n + ' из ' + STEPS_TOTAL);
 
-                for (var i = 0; i < layers.length; i++) {
-                    layers[i].el.className = 'layer char-layer' + (n >= layers[i].after ? ' on' : '');
+                var current = CHAR_SCENES[0];
+                for (var i = 0; i < CHAR_SCENES.length; i++) {
+                    if (CHAR_SCENES[i].afterSteps <= n) { current = CHAR_SCENES[i]; }
                 }
+                for (var k2 = 0; k2 < CHAR_SCENES.length; k2++) {
+                    scenes[k2].className = 'scene-layer' + (CHAR_SCENES[k2] === current ? ' on' : '');
+                }
+                document.getElementById('progressContainer').className = 'character-progress' + (n >= STEPS_TOTAL ? ' complete' : '');
             }
 
             function applyDone() {

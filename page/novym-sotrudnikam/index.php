@@ -75,7 +75,7 @@ function nsh(?string $s): string
         .character-stage {
             position: relative;
             width: 100%;
-            height: 560px;
+            height: 640px;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;
@@ -87,7 +87,7 @@ function nsh(?string $s): string
             left: 0;
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
             pointer-events: none;
             opacity: 0;
             transition: opacity .45s ease;

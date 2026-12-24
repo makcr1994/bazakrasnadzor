@@ -52,8 +52,8 @@ function nsh(?string $s): string
         /* === Раскладка: слева шаги, справа персонаж === */
         .page-layout {
             display: grid;
-            grid-template-columns: minmax(0, 1.25fr) minmax(420px, .9fr);
-            gap: 28px;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 24px;
             align-items: start;
             grid-template-areas: "steps panel";
         }
@@ -64,11 +64,11 @@ function nsh(?string $s): string
             grid-area: panel;
             position: sticky;
             top: 96px;
-            background: var(--bg-card);
-            border: 1px solid var(--border-card);
-            border-radius: 20px;
-            padding: 16px;
-            box-shadow: var(--shadow-card);
+            background: transparent;
+            border: none;
+            border-radius: 0;
+            padding: 0;
+            box-shadow: none;
         }
 
         /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */

@@ -13,13 +13,21 @@ declare(strict_types=1);
  *      подробно докладывает; любое расхождение — WARNING и код возврата 1.
  *
  * Запуск на сервере:
- *   sudo php /opt/baza1-src/scripts/apply_migration_quiz_questions.php
+ *   sudo php /opt/baza1-src/scripts/apply_migration_quiz_questions.php [путь к сайту]
+ * Путь к сайту по умолчанию: /var/www/html (оттуда берётся config.php).
  *
  * Повторный запуск безопасен: уже наполненная таблица не трогается
  * (сообщение «миграция пропущена», код возврата 0).
  */
 
-require_once __DIR__ . '/../config.php';
+$sitePath = $argv[1] ?? '/var/www/html';
+
+if (!is_file($sitePath . '/config.php')) {
+    fwrite(STDERR, "Не найден config.php в \"{$sitePath}\". Укажите путь к сайту аргументом.\n");
+    exit(1);
+}
+
+require_once $sitePath . '/config.php';
 
 /** Разбор SQL-файла: убирает комментарии и пустые строки, делит на стейтменты. */
 function migration_statements(string $sqlFile): array

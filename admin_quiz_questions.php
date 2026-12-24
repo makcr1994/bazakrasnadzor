@@ -413,33 +413,38 @@ $pages = max(1, (int)ceil($totalRows / $perPage));
     <?php include __DIR__ . '/head_end.php'; ?>
     <style>
         .qq-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; }
-        .qq-toolbar form { display: flex; gap: 8px; align-items: center; }
-        .qq-toolbar input[type=text] { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(155,107,195,.3); background: rgba(20,20,32,.6); color: #fff; }
+        .qq-toolbar form { display: flex; gap: 8px; align-items: center; margin: 0; }
+        .qq-toolbar input[type=text] { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--accent-border); background: var(--bg-input); color: var(--text-body); }
         .qq-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        .qq-table th, .qq-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(155,107,195,.15); vertical-align: top; font-size: .92rem; }
-        .qq-table th { color: #B088D9; font-weight: 600; }
+        .qq-table th, .qq-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border-table); vertical-align: middle; font-size: .92rem; }
+        .qq-table th { color: var(--accent); font-weight: 600; }
         .qq-table td.qtext { max-width: 380px; }
-        .qq-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .75rem; }
-        .qq-badge.on { background: rgba(74,222,128,.15); color: #4ade80; }
-        .qq-badge.off { background: rgba(251,124,124,.15); color: #fb7c7c; }
-        .qq-actions form { display: inline; }
-        .qq-actions button { margin-right: 4px; }
+        .qq-badge { display: inline-block; padding: 2px 10px; border-radius: 10px; font-size: .75rem; white-space: nowrap; }
+        .qq-badge.on { background: var(--color-success-bg); color: var(--color-success); }
+        .qq-badge.off { background: var(--color-danger-bg); color: var(--color-error); }
+        .qq-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+        .qq-actions form { display: inline-flex; margin: 0; }
+        .qq-actions .action-btn { margin: 0; padding: 6px 12px; border-radius: 8px; font-size: .8rem; white-space: nowrap; }
+        .qq-card .action-btn { margin-bottom: 0; }
         .qq-flash { padding: 12px 16px; border-radius: 12px; margin: 12px 0; }
-        .qq-flash.ok { background: rgba(74,222,128,.12); color: #4ade80; border: 1px solid rgba(74,222,128,.3); }
-        .qq-flash.error { background: rgba(251,124,124,.12); color: #fb7c7c; border: 1px solid rgba(251,124,124,.3); }
-        .qq-card { background: rgba(20,20,32,.6); border: 1px solid rgba(155,107,195,.15); border-radius: 20px; padding: 24px; margin: 16px 0; }
-        .qq-card h2 { margin-top: 0; }
-        .qq-form label { display: block; margin: 12px 0 4px; color: #B088D9; }
-        .qq-form textarea, .qq-form input[type=text] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid rgba(155,107,195,.3); background: rgba(12,12,20,.7); color: #fff; font-family: inherit; }
+        .qq-flash.ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+        .qq-flash.error { background: var(--color-danger-bg); color: var(--color-error); border: 1px solid var(--color-danger-border); }
+        .qq-card { background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 20px; padding: 24px; margin: 16px 0; box-shadow: var(--shadow-card); }
+        .qq-card h2 { margin-top: 0; color: var(--text-body); }
+        .qq-form label { display: block; margin: 12px 0 4px; color: var(--accent); }
+        .qq-form textarea, .qq-form input[type=text] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid var(--accent-border); background: var(--bg-input); color: var(--text-body); font-family: inherit; }
         .qq-option-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
         .qq-option-row input[type=text] { flex: 1; }
         .qq-option-row input[type=radio] { flex: 0 0 auto; }
-        .qq-option-row .opt-label { font-size: .8rem; color: #8a8a9e; white-space: nowrap; }
+        .qq-option-row .opt-label { font-size: .8rem; color: var(--text-muted); white-space: nowrap; }
         .qq-pager { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; }
-        .qq-pager a, .qq-pager span.current { padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(155,107,195,.3); color: #B088D9; text-decoration: none; }
-        .qq-pager span.current { background: rgba(155,107,195,.2); }
-        .qq-summary { color: #8a8a9e; font-size: .9rem; }
+        .qq-pager a, .qq-pager span.current { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--accent-border); color: var(--accent); text-decoration: none; }
+        .qq-pager span.current { background: var(--accent-bg-selected); }
+        .qq-summary { color: var(--text-muted); font-size: .9rem; }
+        .qq-mode-link { color: var(--accent); text-decoration: none; }
+        .qq-mode-link.current { font-weight: 700; text-decoration: underline; }
         .qq-import-box textarea { width: 100%; box-sizing: border-box; min-height: 120px; }
+        .qq-import-box input[type=file] { color: var(--text-body); }
     </style>
 </head>
 <body>
@@ -559,7 +564,7 @@ $pages = max(1, (int)ceil($totalRows / $perPage));
                     <h2 style="margin:0"><i class="fas fa-list"></i> Список</h2>
                     <span class="qq-summary">
                         <?php foreach (QUIZ_ADMIN_MODES as $m => $label): ?>
-                            <a href="/admin_quiz_questions.php?mode=<?= ha($m) ?>" style="color:#B088D9; <?= $m === $mode ? 'font-weight:700;text-decoration:underline' : '' ?>"><?= ha($label) ?></a>&nbsp;
+                            <a href="/admin_quiz_questions.php?mode=<?= ha($m) ?>" class="qq-mode-link<?= $m === $mode ? ' current' : '' ?>"><?= ha($label) ?></a>&nbsp;
                         <?php endforeach; ?>
                     </span>
                     <form method="get">

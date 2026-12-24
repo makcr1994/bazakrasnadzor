@@ -1,6 +1,14 @@
 #!/bin/bash
 # ============================================================
-# agent_channel.sh v1.3.1 — канал «Алиса ↔ сервер» для портала baza1
+# agent_channel.sh v1.4 — канал «Алиса ↔ сервер» для портала baza1
+#   v1.4 (24.12.2026): 1) md5 плана записывается ТОЛЬКО после успешной выкладки
+#   отчёта (201/201) — если отчёт не доложился, план повторится в следующем
+#   прогоне (раньше md5 писался до выполнения, и план молча пропускался);
+#   2) команда ls добавлена в белый список (только чтение; пути ограничены
+#   /var/www/html/, /opt/baza1-src/, /tmp/, /srv/git/baza1.git/,
+#   /var/log/apache2/; запрещены /etc/baza, /root, "..", спецсимволы);
+#   3) при обновлении самого канала новый файл кладётся как .new, активация
+#   ручная (mv), чтобы не перезаписывать bash-скрипт во время его работы.
 #   v1.3.1 (22.12.2026): в PATCH auto — зеркальный push в GitHub
 #   (если есть /etc/baza/github_token: строка 1 = PAT, строка 2 = URL репо);
 #   новая команда GITHUB push|status.
@@ -149,9 +157,11 @@ rm -f "$TMP_PLAN"
 PLAN_MD5="$(printf '%s' "$PLAN" | md5sum | cut -d' ' -f1)"
 LAST_MD5="$(cat /tmp/agent_channel.last 2>/dev/null || echo '')"
 if [ "$PLAN_MD5" = "$LAST_MD5" ]; then
-  exit 0   # этот план уже выполняли
+  # план уже выполнен и его отчёт был выложен — убираем задание повторно
+  api_delete "$TASK_PATH" >/dev/null 2>&1 || true
+  exit 0
 fi
-printf '%s' "$PLAN_MD5" > /tmp/agent_channel.last
+# NOTE: LAST_MD5 записываем только ПОСЛЕ успешной выкладки отчёта (см. конец)
 
 # ---------- рабочая папка отчёта ----------
 TS="$(date '+%Y%m%d-%H%M%S')"
@@ -549,6 +559,27 @@ while IFS= read -r line; do
     GITHUB)
       run_github "$ARG"
       ;;
+    ls)
+      LSARG="${ARG:-}"
+      if [ -z "$LSARG" ]; then
+        note "--- ls /var/www/html ---"
+        ls -la /var/www/html >> "$SUM" 2>&1 || bad "ls: ошибка"
+      elif printf '%s' "$LSARG" | grep -qE '[^A-Za-z0-9_./ -]'; then
+        note "отклонено: ls (недопустимые символы в пути)"
+      else
+        LSOK=0
+        for LSPRE in /var/www/html/ /opt/baza1-src/ /tmp/ /srv/git/baza1.git/ /var/log/apache2/; do
+          case "$LSARG" in "$LSPRE"*) LSOK=1 ;; esac
+        done
+        case "$LSARG" in /etc/baza*|/root*|*..*) LSOK=0 ;; esac
+        if [ "$LSOK" = 1 ]; then
+          note "--- ls $LSARG ---"
+          ls -la -- "$LSARG" >> "$SUM" 2>&1 || bad "ls: путь недоступен"
+        else
+          note "отклонено: ls $LSARG (путь вне разрешённых каталогов)"
+        fi
+      fi
+      ;;
     *)
       note "отклонено: $line (команда не из белого списка)"
       ;;
@@ -564,6 +595,11 @@ echo "PASS/FAIL считайте по меткам выше; страницы �
 C1="$(api_upload "/tmp/otchet-$TS.tar.gz" "$REPORT_DIR/otchet-$TS.tar.gz")"
 C2="$(api_upload "$SUM" "$REPORT_DIR/otchet-$TS-summary.txt")"
 echo "$(date '+%F %T') план $PLAN_MD5 выполнен, отчёт отправлен ($C1/$C2): otchet-$TS.tar.gz"
+if [ "$C1" = "201" ] && [ "$C2" = "201" ]; then
+  printf '%s' "$PLAN_MD5" > /tmp/agent_channel.last
+else
+  echo "$(date '+%F %T') ВНИМАНИЕ: отчёт НЕ выложен ($C1/$C2) — план повторится в следующем прогоне"
+fi
 
 rm -rf "$WORK" "/tmp/otchet-$TS.tar.gz"
 

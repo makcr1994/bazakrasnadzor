@@ -1,6 +1,6 @@
 <?php
 /*
- * «Новым сотрудникам» — 9 шагов для старта (v71).
+ * «Новым сотрудникам» — 9 шагов для старта (v71.9).
  *
  * Шаги задаются массивом $STEPS ниже. Чтобы добавить, изменить или удалить
  * шаг, достаточно поправить массив — вёрстку править не нужно: страница сама
@@ -54,7 +54,9 @@ function nsh(?string $s): string
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 24px;
-            align-items: stretch;
+            /* align-items: start — правая колонка НЕ растягивается на высоту
+               левой (9 карточек) и встаёт ровно на уровне первого шага. */
+            align-items: start;
             grid-template-areas: "steps panel";
         }
 
@@ -71,11 +73,13 @@ function nsh(?string $s): string
             flex-direction: column;
         }
 
-        /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */
+        /* Сцена: одна картинка этапа. Высота ограничена 55vh, картинка
+           вписывается целиком (object-fit: contain) и прижата к низу сцены,
+           поэтому персонаж всегда виден полностью, независимо от прокрутки. */
         .character-stage {
             position: relative;
             width: 100%;
-            height: 62vh;
+            height: 55vh;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;
@@ -99,7 +103,9 @@ function nsh(?string $s): string
         }
 
         /* === Панель прогресса (внутри character-panel) === */
-        .character-progress { margin-top: 18px; position: sticky; bottom: 16px; }
+        /* Обычный поток страницы: без position: sticky/fixed.
+           Идёт сразу под сценой и листается вместе со страницей. */
+        .character-progress { margin-top: 18px; }
 
         .character-progress .label {
             font-size: .78rem;
@@ -149,8 +155,7 @@ function nsh(?string $s): string
             color: var(--color-success);
         }
 
-        
-/* === Шаги === */
+        /* === Шаги (НЕ МЕНЯЕМ) === */
         .steps-grid {
             display: flex;
             flex-direction: column;
@@ -253,8 +258,9 @@ function nsh(?string $s): string
                 margin: 0 auto 24px;
             }
 
+            /* На мобильных сцена ~50vh, персонаж целиком виден. */
             .character-stage {
-                height: 320px;
+                height: 50vh;
             }
 
             .step-desc {

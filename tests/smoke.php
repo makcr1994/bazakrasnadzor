@@ -250,11 +250,11 @@ ok('10/10 повторный start после завершения');
 
 
 // ===== v71: страница «новым сотрудникам» =====
-[$code, $body] = http_req($BASE . '/page/novym-sotrudnikam/', $cookie, null, $DOCROOT . '/body.html');
+[$code, $body] = http_req("http://127.0.0.1:$PORT/page/novym-sotrudnikam/", $cookie, null, $DOCROOT . '/body.html');
 if ($code !== 200) { fail("GET нов-сотр: ожидался 200, получен $code", $DOCROOT, $LOG); }
 if (strpos($body, 'Пошаговые инструкции') === false) { fail('GET нов-сотр: hero не отрендерился', $DOCROOT, $LOG); }
 if (strpos($body, 'step-item') === false) { fail('GET нов-сотр: шаги не отрендерились', $DOCROOT, $LOG); }
-if (strpos($body, '<html>') === false) { fail('GET нов-сотр: страница обрывается до конца', $DOCROOT, $LOG); }
+if (strpos($body, '</html>') === false) { fail('GET нов-сотр: страница обрывается до конца', $DOCROOT, $LOG); }
 ok('11/11 страница «новым сотрудникам»');
 
 echo "SMOKE PASS: доска вопросов и тестирование — GET/POST/redirect/CSRF/прогон работают\n";

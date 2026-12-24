@@ -52,8 +52,8 @@ function nsh(?string $s): string
         /* === Раскладка: слева шаги, справа персонаж === */
         .page-layout {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) 400px;
-            gap: 32px;
+            grid-template-columns: minmax(0, 1.25fr) minmax(420px, .9fr);
+            gap: 28px;
             align-items: start;
             grid-template-areas: "steps panel";
         }
@@ -75,10 +75,10 @@ function nsh(?string $s): string
         .character-stage {
             position: relative;
             width: 100%;
-            height: 460px;
+            height: 560px;
             border-radius: 14px;
             overflow: hidden;
-            background: var(--bg-card);
+            background: transparent;
         }
 
         .character-stage .scene-layer {
@@ -316,7 +316,7 @@ function nsh(?string $s): string
                 </aside>
             </div>
         </div>
-    </main>    </main>
+    </main>
 
     <?php include __DIR__ . '/../../footer.php'; ?>
 

@@ -54,7 +54,7 @@ function nsh(?string $s): string
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 24px;
-            align-items: start;
+            align-items: stretch;
             grid-template-areas: "steps panel";
         }
 
@@ -67,13 +67,15 @@ function nsh(?string $s): string
             border-radius: 0;
             padding: 0;
             box-shadow: none;
+            display: flex;
+            flex-direction: column;
         }
 
         /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */
         .character-stage {
             position: relative;
             width: 100%;
-            padding-bottom: 125%;
+            height: 62vh;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;
@@ -97,7 +99,7 @@ function nsh(?string $s): string
         }
 
         /* === Панель прогресса (внутри character-panel) === */
-        .character-progress { margin-top: 18px; }
+        .character-progress { margin-top: 18px; position: sticky; bottom: 16px; }
 
         .character-progress .label {
             font-size: .78rem;
@@ -276,14 +278,14 @@ function nsh(?string $s): string
 
     <main>
         <div class="container">
+            <div class="hero">
+                <div class="hero-tag"><i class="fas fa-user-graduate"></i> новым сотрудникам</div>
+                <h1 class="hero-title"><?= $STEPS_TOTAL ?> шагов <span class="hero-accent">для старта</span></h1>
+                <p class="hero-desc">Пошаговые инструкции при поступлении на работу</p>
+            </div>
+
             <div class="page-layout">
                 <div class="col-steps">
-                    <div class="hero">
-                        <div class="hero-tag"><i class="fas fa-user-graduate"></i> новым сотрудникам</div>
-                        <h1 class="hero-title"><?= $STEPS_TOTAL ?> шагов <span class="hero-accent">для старта</span></h1>
-                        <p class="hero-desc">Пошаговые инструкции при поступлении на работу</p>
-                    </div>
-
                     <!-- Шаги -->
                     <div class="steps-grid">
 <?php foreach ($STEPS as $n => $step): ?>
@@ -316,8 +318,6 @@ function nsh(?string $s): string
             </div>
         </div>
     </main>
-
-    <?php include __DIR__ . '/../../footer.php'; ?>
 
     <script>
         // ES5: одевание персонажа по прогрессу шагов.

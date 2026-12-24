@@ -317,6 +317,18 @@ if ($pdo !== null) {
                         <span class="card-arrow"><i class="fas fa-arrow-right"></i></span>
                     </div>
                 </a>
+
+<?php if (is_admin()): ?>
+                <a href="/doc-ack/" class="card">
+                    <div class="card-icon"><i class="fas fa-folder-open"></i></div>
+                    <h3>Работа ОРД</h3>
+                    <p>Электронное ознакомление с документами</p>
+                    <div class="card-footer">
+                        <span class="card-badge">Документы</span>
+                        <span class="card-arrow"><i class="fas fa-arrow-right"></i></span>
+                    </div>
+                </a>
+<?php endif; ?>
             </div>
         </div>
     </main>

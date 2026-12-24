@@ -37,6 +37,7 @@
   `tests.php`, `testirovanie.php`, `vacation.php`, `vacation_api.php`,
   `vacation_doc.php`, `vacation_upload.php`, `ldap_employees.php`,
   `update_ldap_cache.php`, `slide1.php`, `slide2.php` — корневые страницы/обработчики.
+  `tests.php` с v71 — редирект 301 на `/page/novym-sotrudnikam/`.
 
 ## 4. Разделы сайта (`page/`)
 

@@ -1,6 +1,6 @@
 <?php
 /*
- * «Новым сотрудникам» — 9 шагов для старта (v71.9).
+ * «Новым сотрудникам» — 9 шагов для старта (v71.10).
  *
  * Шаги задаются массивом $STEPS ниже. Чтобы добавить, изменить или удалить
  * шаг, достаточно поправить массив — вёрстку править не нужно: страница сама
@@ -54,9 +54,9 @@ function nsh(?string $s): string
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 24px;
-            /* align-items: start — правая колонка НЕ растягивается на высоту
-               левой (9 карточек) и встаёт ровно на уровне первого шага. */
-            align-items: start;
+            /* align-items: stretch — правая колонка тянется по высоте левой,
+               а прилипающий блок внутри держится на экране фиксированной высоты. */
+            align-items: stretch;
             grid-template-areas: "steps panel";
         }
 
@@ -64,22 +64,28 @@ function nsh(?string $s): string
 
         .character-panel {
             grid-area: panel;
-            background: transparent;
-            border: none;
-            border-radius: 0;
-            padding: 0;
-            box-shadow: none;
-            display: flex;
-            flex-direction: column;
         }
 
-        /* Сцена: одна картинка этапа. Высота ограничена 55vh, картинка
-           вписывается целиком (object-fit: contain) и прижата к низу сцены,
-           поэтому персонаж всегда виден полностью, независимо от прокрутки. */
+        /* Прилипающий блок: ровно видимая высота (шапка портала ~93px, sticky top:0).
+           Едет вместе со страницей, но НЕ уезжает за экран, пока колонка шагов
+           длиннее него. Персонаж всегда виден целиком, прогресс всегда внизу. */
+        .panel-sticky {
+            position: sticky;
+            top: 96px;
+            height: calc(100vh - 104px);
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        /* Сцена: одна картинка этапа. Занимает всё место над прогрессом внутри
+           прилипающего блока; картинка вписывается целиком (object-fit: contain)
+           и прижата к низу — персонаж всегда виден полностью при любой высоте экрана. */
         .character-stage {
             position: relative;
             width: 100%;
-            height: 55vh;
+            flex: 1 1 auto;
+            min-height: 0;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;
@@ -253,9 +259,13 @@ function nsh(?string $s): string
             }
 
             .character-panel {
-                position: static;
                 max-width: 420px;
                 margin: 0 auto 24px;
+            }
+
+            .panel-sticky {
+                position: static;
+                height: auto;
             }
 
             /* На мобильных сцена ~50vh, персонаж целиком виден. */
@@ -312,6 +322,7 @@ function nsh(?string $s): string
 
                 <!-- Персонаж: сцены подставляются из JS-конфига по прогрессу -->
                 <aside class="character-panel">
+                    <div class="panel-sticky">
                     <div class="character-stage" id="characterContainer"></div>
                     <div class="character-progress" id="progressContainer">
                         <span class="label" id="progressLabel">Готово: 0 из <?= $STEPS_TOTAL ?></span>
@@ -319,6 +330,7 @@ function nsh(?string $s): string
                             <div class="fill" id="progressFill"></div>
                         </div>
                         <button type="button" class="char-reset" id="charReset">Сбросить прогресс</button>
+                    </div>
                     </div>
                 </aside>
             </div>

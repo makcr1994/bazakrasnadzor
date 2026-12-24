@@ -82,23 +82,26 @@ if ($action === 'start') {
         unset($_SESSION['quiz_wrong_password']);
     }
 
-    try {
-        $bank = require $modes[$mode]['bank'];
-        if (!is_array($bank) || count($bank) < $modes[$mode]['count']) {
-            throw new RuntimeException('Недостаточно вопросов в наборе ' . $mode);
+    // v70: вопросы берутся из БД (таблица quiz_questions). null = таблицы нет,
+    // миграция v70 не выполнена — на проде это видно по отдельному сообщению.
+    $questions = quiz_load_questions($mode);
+    if ($questions === null) {
+        error_log('quiz start: таблица quiz_questions отсутствует (не выполнена миграция v70)');
+        quiz_response(500, ['message' => 'Банк вопросов теста ещё не готов. Обратитесь к администратору.']);
+    }
+    if (count($questions) < $modes[$mode]['count']) {
+        error_log('quiz start: недостаточно вопросов в наборе ' . $mode . ': активных ' . count($questions));
+        quiz_response(500, ['message' => 'В банке недостаточно активных вопросов. Обратитесь к администратору.']);
+    }
+    shuffle($questions);
+    $questions = array_slice($questions, 0, $modes[$mode]['count']);
+    foreach ($questions as $question) {
+        if (!is_string($question['question'] ?? null) || !is_array($question['options'] ?? null) ||
+            !isset($question['correct']) || !is_int($question['correct']) ||
+            !isset($question['options'][$question['correct']])) {
+            error_log('quiz start: ошибка формата вопроса в наборе ' . $mode);
+            quiz_response(500, ['message' => 'Не удалось загрузить вопросы.']);
         }
-        shuffle($bank);
-        $questions = array_slice($bank, 0, $modes[$mode]['count']);
-        foreach ($questions as $question) {
-            if (!is_string($question['question'] ?? null) || !is_array($question['options'] ?? null) ||
-                !isset($question['correct']) || !is_int($question['correct']) ||
-                !isset($question['options'][$question['correct']])) {
-                throw new RuntimeException('Ошибка формата вопроса');
-            }
-        }
-    } catch (Throwable $error) {
-        error_log('quiz start: ' . $error->getMessage());
-        quiz_response(500, ['message' => 'Не удалось загрузить вопросы.']);
     }
 
     try {

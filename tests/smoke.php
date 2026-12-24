@@ -1,5 +1,7 @@
 <?php
 // v68: runtime-смоук доски анонимных вопросов для GitLab CI.
+// v70: добавлены сценарии тестирования (GET страницы + POST прохождения
+// start/answer/finish против quiz_api.php на SQLite-фикстурах).
 // Собирает тестовый docroot (SQLite in-memory + заглушки config/auth),
 // поднимает php -S и прогоняет реальные GET/POST сценарии.
 // Отлавливает рантайм-ошибки, которые не видит lint/SAST:
@@ -135,7 +137,7 @@ if ($code !== 200) { fail("GET: ожидался 200, получен $code", $DO
 if (strpos($body, 'question-card') === false) { fail('GET: карточки вопросов не найдены', $DOCROOT, $LOG); }
 if (strpos($body, '</html>') === false) { fail('GET: страница обрывается до конца (нет </html>)', $DOCROOT, $LOG); }
 if (csrf_of($body) === '') { fail('GET: нет CSRF-токена в формах', $DOCROOT, $LOG); }
-ok('1/5 GET: полный рендер карточек и CSRF');
+ok('1/10 GET: полный рендер карточек и CSRF');
 
 // 2. POST вопроса -> 302
 $csrf = csrf_of($body);
@@ -144,12 +146,12 @@ $csrf = csrf_of($body);
     'csrf' => $csrf,
 ], null, $DOCROOT . '/body.html');
 if ($code !== 302) { fail("POST вопроса: ожидался 302 редирект, получен $code", $DOCROOT, $LOG); }
-ok('2/5 POST вопроса -> 302');
+ok('2/10 POST вопроса -> 302');
 
 // 3. GET: новый вопрос виден
 [$code, $body] = http_req($BASE, $cookie, null, $DOCROOT . '/body.html');
 if (strpos($body, 'Смоук-вопрос после v68') === false) { fail('GET после POST: новый вопрос не виден', $DOCROOT, $LOG); }
-ok('3/5 вопрос появился в списке');
+ok('3/10 вопрос появился в списке');
 
 // 4. POST ответа -> 302
 $csrf = csrf_of($body);
@@ -162,12 +164,89 @@ if ($faqId <= 0) { fail('GET: не найден faq_id в форме ответ�
     'csrf' => $csrf,
 ], null, $DOCROOT . '/body.html');
 if ($code !== 302) { fail("POST ответа: ожидался 302 редирект, получен $code", $DOCROOT, $LOG); }
-ok('4/5 POST ответа -> 302');
+ok('4/10 POST ответа -> 302');
 
 // 5. GET: ответ рендерится
 [$code, $body] = http_req($BASE, $cookie, null, $DOCROOT . '/body.html');
 if (strpos($body, 'Смоук-ответ после v68') === false) { fail('GET после POST ответа: ответ не виден на карточке', $DOCROOT, $LOG); }
-ok('5/5 ответ появился на карточке');
+ok('5/10 ответ появился на карточке');
 
-echo "SMOKE PASS: доска вопросов — GET/POST/redirect/CSRF работают\n";
+// ===== v70: сценарий тестирования =====
+$QUIZ_PAGE = "http://127.0.0.1:$PORT/page/testirovanie/";
+$QUIZ_API = $QUIZ_PAGE . 'quiz_api.php';
+
+function json_req(string $url, string &$cookie, array $payload): array
+{
+    $opts = ['http' => [
+        'ignore_errors' => true,
+        'timeout' => 10,
+        'follow_location' => 0,
+        'max_redirects' => 1,
+        'method' => 'POST',
+        'content' => json_encode($payload),
+        'header' => "Content-Type: application/json\r\nX-Quiz-Request: 1\r\n",
+    ]];
+    if ($cookie !== '') {
+        $opts['http']['header'] .= "Cookie: $cookie\r\n";
+    }
+    $body = file_get_contents($url, false, stream_context_create($opts));
+    $code = 0;
+    foreach ($http_response_header as $h) {
+        if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) {
+            $code = (int)$m[1];
+        }
+        if (preg_match('#^Set-Cookie: ([^;]+)#', $h, $m) && $cookie === '') {
+            $cookie = trim($m[1]);
+        }
+    }
+    return [$code, $body];
+}
+
+// 6. GET страницы тестирования: полный рендер
+[$code, $body] = http_req($QUIZ_PAGE, $cookie, null, $DOCROOT . '/body.html');
+if ($code !== 200) { fail("GET тестирования: ожидался 200, получен $code", $DOCROOT, $LOG); }
+if (strpos($body, 'Тестирование') === false) { fail('GET тестирования: страница отрендерилась не полностью', $DOCROOT, $LOG); }
+if (strpos($body, '</html>') === false) { fail('GET тестирования: страница обрывается до конца', $DOCROOT, $LOG); }
+ok('6/10 GET страницы тестирования');
+
+// 7. POST start (practice): 200 + 3 вопроса из фикстур
+[$code, $body] = json_req($QUIZ_API, $cookie, ['action' => 'start', 'mode' => 'practice']);
+if ($code !== 200) { fail("quiz start: ожидался 200, получен $code; тело: " . substr($body, 0, 300), $DOCROOT, $LOG); }
+$data = json_decode($body, true);
+if (!is_array($data) || !isset($data['questions']) || count($data['questions']) !== 3) {
+    fail('quiz start: ожидались 3 вопроса из фикстур; тело: ' . substr($body, 0, 300), $DOCROOT, $LOG);
+}
+foreach ($data['questions'] as $q) {
+    if (array_key_exists('correct', $q)) {
+        fail('quiz start: в видимых вопросах утёк правильный ответ (correct)', $DOCROOT, $LOG);
+    }
+}
+ok('7/10 start: 3 вопроса, correct не утекает');
+
+// 8. POST answer по каждому вопросу: фиксация на сервере
+for ($i = 0; $i < 3; $i++) {
+    [$code, $body] = json_req($QUIZ_API, $cookie, ['action' => 'answer', 'mode' => 'practice', 'index' => $i, 'answer' => 0]);
+    if ($code !== 200) { fail("quiz answer #$i: ожидался 200, получен $code; тело: " . substr($body, 0, 300), $DOCROOT, $LOG); }
+    $d = json_decode($body, true);
+    if (!is_array($d) || !array_key_exists('accepted', $d)) {
+        fail("quiz answer #$i: в ответе нет accepted", $DOCROOT, $LOG);
+    }
+}
+ok('8/10 answer: ответы фиксируются');
+
+// 9. POST finish: результат сохранён в practice_test_results
+[$code, $body] = json_req($QUIZ_API, $cookie, ['action' => 'finish', 'mode' => 'practice']);
+if ($code !== 200) { fail("quiz finish: ожидался 200, получен $code; тело: " . substr($body, 0, 300), $DOCROOT, $LOG); }
+$d = json_decode($body, true);
+if (!is_array($d) || ($d['saved'] ?? false) !== true) {
+    fail('quiz finish: результат не сохранён (saved != true); тело: ' . substr($body, 0, 300), $DOCROOT, $LOG);
+}
+ok('9/10 finish: результат сохранён');
+
+// 10. Повторный start без попытки уже завершённой сессии — новая попытка разрешена
+[$code, $body] = json_req($QUIZ_API, $cookie, ['action' => 'start', 'mode' => 'practice']);
+if ($code !== 200) { fail("quiz restart: ожидался 200, получен $code", $DOCROOT, $LOG); }
+ok('10/10 повторный start после завершения');
+
+echo "SMOKE PASS: доска вопросов и тестирование — GET/POST/redirect/CSRF/прогон работают\n";
 exit(0);

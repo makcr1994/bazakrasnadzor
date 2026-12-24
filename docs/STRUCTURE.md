@@ -30,6 +30,8 @@
   (`v41`: kerberos / ldap / local — файл/настройка переключения).
 - `admin.php`, `admin_auth.php`, `admin_panel.php`, `admin_journals.php`,
   `admin_settings.php` — административная часть (журналы админа, настройки, настр. сайта).
+- `admin_quiz_questions.php` (v70) — редактор вопросов тестирования: БД вместо
+  PHP-банков, экспорт/импорт JSON, порядок и активация вопросов.
 - `header.php`, `footer.php`, `head_end.php` — общие блоки разметки.
 - `announcements.php`, `add_event.php`, `excel.php`, `results.php`, `quiz_api.php`,
   `tests.php`, `testirovanie.php`, `vacation.php`, `vacation_api.php`,

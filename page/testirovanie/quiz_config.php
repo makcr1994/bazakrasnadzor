@@ -5,6 +5,9 @@ require_once __DIR__ . '/../../lib/site_settings.php';
 // Два режима используют существующую БД Test и отдельные таблицы результатов.
 // Патч v42: время и число вопросов берутся из «Настроек портала» (админка).
 // Если настройка не задана — действуют значения ниже (как на сервере сейчас).
+// Патч v70: банк вопросов хранится в БД (таблица quiz_questions, миграция v70).
+// PHP-файлы quiz_*_questions.php существуют только до выполнения миграции v70
+// и удаляются в v70.2 — читать вопросы из них код больше не должен.
 // ВАЖНО: текст на странице Тестирования упоминает время и число вопросов —
 // при изменении параметров поправьте и текст на странице.
 // Патч v45.1: возвращена quiz_database(), потерянная при замене файла в v42
@@ -16,16 +19,60 @@ function quiz_modes(): array
         'official' => [
             'count'   => site_settings_int('quiz_count_official', 10),
             'seconds' => site_settings_int('quiz_seconds_official', 600),
-            'bank'    => __DIR__ . '/quiz_official_questions.php',
             'table'   => 'test_results',
         ],
         'practice' => [
             'count'   => site_settings_int('quiz_count_practice', 25),
             'seconds' => site_settings_int('quiz_seconds_practice', 1500),
-            'bank'    => __DIR__ . '/quiz_practice_questions.php',
             'table'   => 'practice_test_results',
         ],
     ];
+}
+
+// v70: загрузка активных вопросов выбранного режима из БД.
+// Формат вопроса в памяти остаётся прежним:
+//   ['question' => string, 'options' => список строк, 'correct' => int]
+// Возвращает null, если таблицы quiz_questions ещё нет (миграция v70 не выполнена).
+function quiz_load_questions(string $mode): ?array
+{
+    if (!isset(quiz_modes()[$mode])) {
+        return null;
+    }
+    try {
+        $pdo = quiz_database();
+        $statement = $pdo->prepare(
+            'SELECT question_text, options_json, correct_index
+             FROM quiz_questions
+             WHERE mode = :mode AND is_active = 1
+             ORDER BY sort_order ASC, id ASC'
+        );
+        $statement->execute([':mode' => $mode]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $error) {
+        error_log('quiz load questions: ' . $error->getMessage());
+        return null;
+    }
+    $questions = [];
+    foreach ($rows as $row) {
+        $options = json_decode((string)$row['options_json'], true);
+        $correct = (int)$row['correct_index'];
+        if (!is_string($row['question_text']) || trim($row['question_text']) === ''
+            || !is_array($options) || count($options) < 2) {
+            error_log('quiz load questions: битая строка вопроса id=' . ($row['id'] ?? '?'));
+            continue;
+        }
+        $options = array_values($options);
+        if ($correct < 0 || $correct >= count($options)) {
+            error_log('quiz load questions: некорректный correct_index, id=' . ($row['id'] ?? '?'));
+            continue;
+        }
+        $questions[] = [
+            'question' => (string)$row['question_text'],
+            'options'  => $options,
+            'correct'  => $correct,
+        ];
+    }
+    return $questions;
 }
 
 // Соединение с базой Test для хранения и чтения результатов тестирования.

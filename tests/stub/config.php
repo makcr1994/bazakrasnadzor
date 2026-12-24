@@ -51,6 +51,64 @@ if (!function_exists('db')) {
         // Фикстуры: один вопрос с готовым ответом
         $pdo->exec("INSERT INTO faq (question, answer, author_name, views) VALUES ('Тестовый вопрос из фикстуры смоука', '', '', 3)");
         $pdo->exec("INSERT INTO faq_answers (faq_id, answer, author_name) VALUES (1, 'Тестовый ответ из фикстуры', 'Тестовый Админ')");
+
+        // v70: таблицы тестирования (MySQL-совместимые определения для SQLite).
+        $pdo->exec('CREATE TABLE quiz_questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            mode TEXT NOT NULL,
+            question_text TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_index INTEGER NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME
+        )');
+        $pdo->exec('CREATE TABLE test_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            full_name TEXT NOT NULL,
+            user_login TEXT NOT NULL DEFAULT "",
+            correct_answers INTEGER NOT NULL,
+            total_questions INTEGER NOT NULL,
+            test_date DATETIME
+        )');
+        $pdo->exec('CREATE TABLE practice_test_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            full_name TEXT NOT NULL,
+            user_login TEXT NOT NULL DEFAULT "",
+            correct_answers INTEGER NOT NULL,
+            total_questions INTEGER NOT NULL,
+            test_date DATETIME
+        )');
+        $pdo->exec('CREATE TABLE quiz_answer_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            result_id INTEGER NOT NULL,
+            user_login TEXT NOT NULL DEFAULT "",
+            full_name TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            test_date DATETIME,
+            question_index INTEGER NOT NULL,
+            question_text TEXT NOT NULL,
+            selected_text TEXT NOT NULL,
+            correct_text TEXT NOT NULL,
+            is_correct INTEGER NOT NULL
+        )');
+
+        // Фикстуры вопросов: 3 официальных и 3 пробных.
+        // В смоук-сценарии число вопросов уменьшено настройками ниже,
+        // чтобы POST-прохождение теста укладывалось в фикстуры.
+        $qq = $pdo->prepare('INSERT INTO quiz_questions (mode, question_text, options_json, correct_index, is_active, sort_order) VALUES (?, ?, ?, ?, 1, ?)');
+        $qq->execute(['official', 'Смоук-вопрос 1?', '["Вариант А","Вариант Б"]', 0, 0]);
+        $qq->execute(['official', 'Смоук-вопрос 2?', '["Вариант А","Вариант Б"]', 1, 1]);
+        $qq->execute(['official', 'Смоук-вопрос 3?', '["Вариант А","Вариант Б"]', 0, 2]);
+        $qq->execute(['practice', 'Смоук-пробный 1?', '["Да","Нет"]', 0, 0]);
+        $qq->execute(['practice', 'Смоук-пробный 2?', '["Да","Нет"]', 1, 1]);
+        $qq->execute(['practice', 'Смоук-пробный 3?', '["Да","Нет"]', 1, 2]);
+
+        // Число вопросов для смоука — меньше реального (25 из банка не набирается).
+        $pdo->exec("INSERT INTO site_settings (`key`, `value`) VALUES ('quiz_count_official', '3')");
+        $pdo->exec("INSERT INTO site_settings (`key`, `value`) VALUES ('quiz_count_practice', '3')");
+
         return $pdo;
     }
 }

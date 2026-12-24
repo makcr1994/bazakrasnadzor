@@ -54,7 +54,7 @@ function nsh(?string $s): string
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 24px;
-            align-items: start;
+            align-items: stretch;
             grid-template-areas: "steps panel";
         }
 
@@ -62,20 +62,22 @@ function nsh(?string $s): string
 
         .character-panel {
             grid-area: panel;
-            position: sticky;
-            top: 96px;
             background: transparent;
             border: none;
             border-radius: 0;
             padding: 0;
             box-shadow: none;
+            display: flex;
+            flex-direction: column;
         }
 
         /* Сцена: показывается одна картинка этапа, картинки рисуются из JS-конфига */
         .character-stage {
             position: relative;
             width: 100%;
-            height: 640px;
+            height: auto;
+            min-height: 560px;
+            flex: 1 1 auto;
             border-radius: 14px;
             overflow: hidden;
             background: transparent;
@@ -88,6 +90,7 @@ function nsh(?string $s): string
             width: 100%;
             height: 100%;
             object-fit: contain;
+            object-position: center bottom;
             pointer-events: none;
             opacity: 0;
             transition: opacity .45s ease;
@@ -98,7 +101,7 @@ function nsh(?string $s): string
         }
 
         /* === Панель прогресса (внутри character-panel) === */
-        .character-progress { margin-top: 12px; }
+        .character-progress { margin-top: 18px; }
 
         .character-progress .label {
             font-size: .78rem;

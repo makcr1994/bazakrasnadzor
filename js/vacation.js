@@ -9,6 +9,11 @@
     var HR = null;
     var ADMIN = null;
     var MGR_FILTER = {}; // сводный график: employee_id -> true; пусто = показывать всех
+    /* v75: сводный график всей организации — виден всем сотрудникам */
+    var COMPANY = null;
+    var COMPANY_LOADED_YEAR = 0;
+    var COMPANY_FILTER = {}; // employee_id -> true; пусто = показывать всех
+    var COMPANY_SEARCH = '';
 
     var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
     var WD = ['пн','вт','ср','чт','пт','сб','вс'];
@@ -220,6 +225,7 @@
         currentTab = name;
         $all('.vac-tab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.tab === name); });
         $all('.vac-view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
+        if (name === 'company') loadCompany();
         if (name === 'manager') loadManager();
         if (name === 'hr') loadHr();
         if (name === 'admin') loadAdmin();
@@ -516,6 +522,181 @@
         renderLegend();
         renderMyCalendar();
         renderIntervals();
+    }
+
+    /* ---------- v75: сводный график всей организации ---------- */
+
+    function companyFilterCount() {
+        var n = 0;
+        for (var k in COMPANY_FILTER) { if (COMPANY_FILTER.hasOwnProperty(k)) n++; }
+        return n;
+    }
+
+    function companyVisibleIntervals() {
+        var ivs = (COMPANY && COMPANY.intervals) || [];
+        if (!companyFilterCount()) return ivs;
+        return ivs.filter(function (iv) { return COMPANY_FILTER[String(iv.employee_id)]; });
+    }
+
+    function ensureCompanyView() {
+        if ($('#view-company')) return;
+        var sec = el('section', 'vac-view' + (currentTab === 'company' ? ' is-active' : ''));
+        sec.id = 'view-company';
+        sec.innerHTML = '<div class="vac-stats" id="companyStats"></div>'
+            + '<div class="vac-card"><h3>Сводный график всей организации <span class="vac-hint">легенда слева: выберите сотрудников — в календаре останутся только их дни</span></h3>'
+            + '<p class="vac-info" style="margin-top:0">Доступно всем сотрудникам: видно, когда в отпуске любой коллега. Статусы периодов (черновик, согласование, утверждён) — как в сводном графике отдела.</p>'
+            + '<div class="mgr-layout"><div class="mgr-side">'
+            + '<div class="mgr-side-title">Легенда · фильтр сотрудников</div>'
+            + '<input type="text" id="companySearch" placeholder="Поиск сотрудника…" style="width:100%;box-sizing:border-box;margin:4px 0;background:var(--bg-input);color:var(--text-light);border:1px solid var(--border-card);border-radius:8px;padding:6px 10px;">'
+            + '<div class="mgr-filter-bar"><span class="mgr-filter-info" id="companyFilterInfo"></span><button type="button" class="vac-btn vac-btn-sm" id="companyFilterReset" style="display:none">Показать всех</button></div>'
+            + '<div class="vac-legend" id="companyLegend"></div>'
+            + '</div><div class="mgr-main"><div id="companyCalendar"></div><div id="companyDayInfo" class="vac-info" style="margin-top:10px"></div></div></div></div>';
+        $('#vacTabs').parentNode.appendChild(sec);
+        $('#companySearch').addEventListener('input', function (ev) {
+            COMPANY_SEARCH = String(ev.target.value || '').trim().toLowerCase();
+            companySyncLegend();
+        });
+        $('#companyFilterReset').addEventListener('click', function () { COMPANY_FILTER = {}; companyApplyFilter(); });
+    }
+
+    function loadCompany() {
+        if (COMPANY && COMPANY_LOADED_YEAR === YEAR) { renderCompany(); return; }
+        ensureCompanyView();
+        api('company_state').then(function (r) {
+            COMPANY = r;
+            COMPANY_LOADED_YEAR = YEAR;
+            renderCompany();
+        }).catch(function () {});
+    }
+
+    function renderCompany() {
+        var d = COMPANY;
+        if (!d || !$('#view-company')) return;
+        var colors = {};
+        d.employees.forEach(function (e) { colors[e.id] = paletteFor(e.id); });
+        var totalDays = 0;
+        (d.intervals || []).forEach(function (iv) { totalDays += (+iv.days || 0); });
+        var st = $('#companyStats');
+        st.innerHTML = '';
+        [[d.employees.length, 'сотрудников'], [(d.intervals || []).length, 'периодов отпусков'], [totalDays, 'дней запланировано']].forEach(function (s) {
+            var c = el('div', 'vac-stat');
+            c.appendChild(el('div', 'vac-stat-value vac-accent', String(s[0])));
+            c.appendChild(el('div', 'vac-stat-label', s[1]));
+            st.appendChild(c);
+        });
+        renderYear($('#companyCalendar'), d.year, holidaysSetFrom(d.holidays), [], companyVisibleIntervals(), colors, {
+            solidColors: true,
+            onDate: function (iso, evt) { companyOnDate(iso, evt); }
+        });
+        renderCompanyLegend();
+        companyUpdateFilterBar();
+    }
+
+    function companyOnDate(iso, evt) {
+        var busy = companyVisibleIntervals().filter(function (iv) { return iv.start_date <= iso && iv.end_date >= iso; });
+        var label = iso.split('-').reverse().join('.');
+        var text;
+        if (!busy.length) {
+            text = label + ': свободно';
+        } else {
+            var withNames = busy.map(function (iv) {
+                var st = iv.request_status ? (STATUS_NAMES[iv.request_status] || iv.request_status) : null;
+                return (st ? st + ' · ' : '') + (iv.full_name || '') + (+iv.bonus_requested ? ' · ★ надбавка' : '');
+            });
+            var order = { approved: 0, submitted: 1, transfer_pending: 2, hr_review: 3, returned: 4, draft: 5 };
+            withNames.sort(function (a, b) {
+                var ka = a.split(' · ')[0], kb = b.split(' · ')[0];
+                return (order[ka] !== undefined ? order[ka] : 9) - (order[kb] !== undefined ? order[kb] : 9);
+            });
+            text = label + ' — отпуск: ' + withNames.join(', ') + (busy.length > 1 ? ' — ⚠ пересечение' : '');
+        }
+        $('#companyDayInfo').textContent = text;
+        $all('.vac-daytip').forEach(function (t) { t.remove(); });
+        var tip = el('div', 'vac-daytip', text);
+        document.body.appendChild(tip);
+        if (evt && evt.clientX !== undefined) {
+            var x = Math.min(evt.clientX + 12, window.innerWidth - tip.offsetWidth - 10);
+            var y = Math.min(evt.clientY + 14, window.innerHeight - tip.offsetHeight - 10);
+            tip.style.left = x + 'px';
+            tip.style.top = y + 'px';
+        }
+        setTimeout(function () { tip.remove(); }, 6000);
+    }
+
+    function companyApplyFilter() {
+        renderCompany();
+    }
+
+    function companyToggleFilter(id) {
+        if (COMPANY_FILTER[id]) { delete COMPANY_FILTER[id]; } else { COMPANY_FILTER[id] = true; }
+        companyApplyFilter();
+    }
+
+    function companySyncLegend() {
+        $all('#companyLegend .vac-legend-item').forEach(function (item) {
+            var id = item.getAttribute('data-emp');
+            var sel = !!id && !!COMPANY_FILTER[id];
+            item.classList.toggle('is-selected', sel);
+            var c = item.querySelector('.mgr-legend-check');
+            if (c) c.checked = sel;
+            var name = item.getAttribute('data-name') || '';
+            item.style.display = (!COMPANY_SEARCH || name.indexOf(COMPANY_SEARCH) >= 0) ? '' : 'none';
+        });
+    }
+
+    function companyUpdateFilterBar() {
+        var info = $('#companyFilterInfo');
+        if (!info || !COMPANY) return;
+        var n = companyFilterCount();
+        info.textContent = n
+            ? ('в календаре: ' + n + ' из ' + COMPANY.employees.length + ' сотрудников')
+            : ('в календаре: все — ' + COMPANY.employees.length);
+        var btn = $('#companyFilterReset');
+        if (btn) btn.style.display = n ? '' : 'none';
+    }
+
+    function renderCompanyLegend() {
+        var box = $('#companyLegend');
+        box.innerHTML = '';
+        var perEmp = {};
+        (COMPANY.intervals || []).forEach(function (iv) {
+            (perEmp[iv.employee_id] = perEmp[iv.employee_id] || []).push(iv);
+        });
+        Object.keys(perEmp).forEach(function (k) {
+            perEmp[k].sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; });
+        });
+        COMPANY.employees.forEach(function (e) {
+            var item = el('div', 'vac-legend-item is-picked');
+            item.setAttribute('data-emp', String(e.id));
+            item.setAttribute('data-name', String(e.full_name || '').toLowerCase());
+            item.title = 'Нажмите, чтобы показать в календаре только этого сотрудника';
+            var chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'mgr-legend-check';
+            chk.title = 'Показывать в сводном графике';
+            chk.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                companyToggleFilter(String(e.id));
+            });
+            item.appendChild(chk);
+            item.addEventListener('click', function () { companyToggleFilter(String(e.id)); });
+            item.appendChild(el('div', 'vac-dot'));
+            item.querySelector('.vac-dot').style.background = paletteFor(e.id);
+            var txt = el('div');
+            txt.appendChild(el('div', 'vac-legend-name', e.full_name));
+            txt.appendChild(el('div', 'vac-legend-dep', e.position || e.department || ''));
+            var periods = el('div', 'vac-legend-periods');
+            (perEmp[e.id] || []).forEach(function (iv) {
+                periods.appendChild(el('span', '', fmtRange(iv.start_date, iv.end_date) + (iv.request_status ? ' · ' + (STATUS_NAMES[iv.request_status] || iv.request_status) : '') + (+iv.bonus_requested ? ' · ★ надбавка' : '')));
+            });
+            if (!(perEmp[e.id] || []).length) {
+                periods.appendChild(el('span', '', 'нет заявок'));
+            }
+            txt.appendChild(periods);
+            item.appendChild(txt);
+            box.appendChild(item);
+        });
+        companySyncLegend();
     }
 
     /* ---------- Согласование (начальник) ---------- */
@@ -1594,6 +1775,10 @@
             var my = el('button', 'vac-tab', '👤 Мой график');
             my.dataset.tab = 'my';
             tabs.appendChild(my);
+            var cp = el('button', 'vac-tab', '🏢 Все сотрудники');
+            cp.dataset.tab = 'company';
+            cp.title = 'Сводный график отпусков всей организации — доступен всем';
+            tabs.appendChild(cp);
             if (d.roles.is_manager || d.roles.is_admin) {
                 var mg = el('button', 'vac-tab', '✅ Согласование');
                 mg.dataset.tab = 'manager';

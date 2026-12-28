@@ -199,6 +199,29 @@ try {
             ]);
         }
 
+        /* ---------- v75: сводный график всей организации (виден любому сотруднику) ---------- */
+        case 'company_state': {
+            $employees = [];
+            foreach ($repo->allEmployees() as $e) {
+                $employees[] = [
+                    'id' => (int)$e['id'],
+                    'full_name' => $e['full_name'],
+                    'department' => $e['department'],
+                    'position' => $e['position'],
+                ];
+            }
+            $ids = array_map('intval', array_column($employees, 'id'));
+            $intervals = $ids ? $repo->visibleIntervalsFor($ids, $year) : [];
+            vacation_response(200, [
+                'ok' => true,
+                'year' => $year,
+                'employees' => $employees,
+                'intervals' => $intervals,
+                'holidays' => $repo->holidaysForYear($year),
+                'csrf' => csrf_token(),
+            ]);
+        }
+
         /* ---------- Сотрудник ---------- */
         case 'add_interval': {
             $r = $repo->addInterval($employeeId, $year, [

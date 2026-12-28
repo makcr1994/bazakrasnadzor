@@ -9,7 +9,7 @@
 :root { --ppanel2: var(--bg-option, #1e1e2e); }
 
 /* ===== Вкладки раздела (как на доске анонимных вопросов) ===== */
-.qa-tabs { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+.qa-tabs { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; justify-content: center; }
 .qa-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 1px solid var(--accent-border); background: var(--bg-card); border-radius: 999px; font-size: .85rem; color: var(--text-secondary); text-decoration: none; }
 .qa-tabs a.is-active { background: var(--accent); border-color: var(--accent); color: var(--text-white); }
 .qa-tabs a:hover:not(.is-active) { background: var(--accent-bg); color: var(--text-white); }
@@ -139,3 +139,20 @@
 /* ===== Появление блоков ===== */
 .fade { animation: pFadeUp .35s ease both; }
 @keyframes pFadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ===== v79: несколько вопросов в опросе ===== */
+.pquestion { background: var(--ppanel2); border: 1px solid var(--accent-border); border-radius: 14px; padding: 16px 18px; margin: 0 0 14px; }
+.qcreate .pq-title-input { width: 100%; margin: 0 0 10px; }
+.pq-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.pq-num { font-weight: 700; color: var(--text-white); font-size: .95rem; }
+.pqrm { background: transparent; border: 1px solid var(--accent-border); color: var(--text-muted); border-radius: 8px; width: 28px; height: 28px; cursor: pointer; font-size: .8rem; }
+.pqrm:hover { color: var(--text-white); background: var(--accent-bg); }
+.pq-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.pq-title { font-weight: 600; color: var(--text-white); margin: 0 0 8px; font-size: .95rem; }
+.pmaxc-input, .pq-title-input { background: var(--bg-option, transparent); border: 1px solid var(--accent-border); border-radius: 10px; color: var(--text-white); padding: 8px 12px; font-family: inherit; }
+.pmaxc-input { width: 120px; }
+.prowopt { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.prowopt input[type=text] { flex: 1; background: var(--bg-option, transparent); border: 1px solid var(--accent-border); border-radius: 10px; color: var(--text-white); padding: 8px 12px; font-family: inherit; }
+.pbtn-sm { padding: 6px 12px; font-size: .82rem; }
+.pbadge.pnum2 { background: var(--accent-bg); color: var(--text-white); }
+@media (max-width: 720px) { .pq-row { flex-direction: column; align-items: stretch; } .pmaxc-input { width: 100%; } }

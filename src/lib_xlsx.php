@@ -72,8 +72,11 @@ function csv_read_rows(string $path): array {
     $h = fopen($path, 'r');
     if (!$h) { throw new RuntimeException('Не удалось открыть файл.'); }
     $delim = ',';
-    $probe = fgets($h);
-    if ($probe !== false && substr_count($probe, ';') > substr_count($probe, ',')) { $delim = ';'; }
+    $probe = '';
+    $lines = [];
+    for ($i = 0; $i < 5; $i++) { $l = fgets($h); if ($l === false) { break; } $lines[] = $l; }
+    foreach ($lines as $l) { $probe .= $l; }
+    if ($probe !== '' && substr_count($probe, ';') > substr_count($probe, ',')) { $delim = ';'; }
     rewind($h);
     $rows = [];
     $ri = 0;
@@ -94,10 +97,11 @@ function csv_read_rows(string $path): array {
 function parse_poll_blocks(array $rows): array {
     $out = [];
     $cur = null;
+    $titleRow = null;
     $flush = function () use (&$cur, &$out) {
         if ($cur !== null) {
-            if ($cur['q'] !== '' && count($cur['opts']) === 0) { $cur['err'] = 'нет ни одного варианта ответа'; }
-            elseif ($cur['q'] === '') { $cur['err'] = 'пустой вопрос'; }
+            if (trim($cur['q']) === '') { $cur['err'] = 'пустой вопрос'; }
+            elseif (count($cur['opts']) === 0) { $cur['err'] = 'нет ни одного варианта ответа'; }
             $out[] = $cur;
             $cur = null;
         }
@@ -108,22 +112,39 @@ function parse_poll_blocks(array $rows): array {
         $c = isset($r[2]) ? trim((string)$r[2]) : '';
         $tail = [];
         for ($i = 3; ; $i++) { if (!isset($r[$i]) || trim((string)$r[$i]) === '') { break; } $tail[] = trim((string)$r[$i]); }
-        $first = isset($r[3]) ? trim((string)$r[3]) : '';
 
-        if ($a !== '') {
+        $rowHasData = ($a !== '' || $b !== '' || $c !== '' || count($tail) > 0);
+        if (!$rowHasData) { continue; }
+
+        // Строка-название опроса: A непусто, B и D.. пусты.
+        if ($a !== '' && $b === '' && count($tail) === 0 && $titleRow === null) {
+            $titleRow = $a;
+            continue;
+        }
+        // Новая строка вопроса: A непусто И B непусто.
+        if ($a !== '' && $b !== '') {
             $flush();
             $type = 'single';
             $bl = lc($b);
             if (strpos($bl, 'неск') === 0 || strpos($bl, 'multi') === 0) { $type = 'multi'; }
+            if ($c !== '') { /* дедлайн первого вопроса = общий для опроса */ }
             $cur = ['q' => $a, 'type' => $type, 'dl' => $c, 'opts' => $tail, 'row' => $ri, 'err' => null];
-            if ($first !== '' && $first !== '') { /* первый вариант уже в $tail */ }
-        } elseif ($cur !== null) {
-            if ($first !== '') { $cur['opts'][] = $first; }
+            continue;
         }
-        // строка без A и без D — пропускается (разделитель)
+        // Строка-продолжение: A пусто, D.. непусто → варианты в текущий блок.
+        if ($cur !== null && $a === '' && count($tail) > 0) {
+            foreach ($tail as $t) { $cur['opts'][] = $t; }
+            continue;
+        }
+        // Строка-название опроса уже была, а эта строка — просто вопрос без типа? Пропуск.
     }
     $flush();
-    return $out;
+    $ftitle = '';
+    if ($titleRow !== null) {
+        if (preg_match('/^Название опроса\s*:\s*(.+)$/ui', $titleRow, $m)) { $ftitle = trim($m[1]); }
+        else { $ftitle = $titleRow; }
+    }
+    return ['blocks' => $out, 'title' => $ftitle];
 }
 
 /** Валидировать дедлайн блока → 'Y-m-d 23:59:59' или null + текст ошибки. */
@@ -160,7 +181,7 @@ function xlsx_write_template(string $path): bool {
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        . '<sheets><sheet name="Опросы" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        . '<sheets><sheet name="Опрос" sheetId="1" r:id="rId1"/></sheets></workbook>');
     $zip->addFromString('xl/_rels/workbook.xml.rels',
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -171,13 +192,13 @@ function xlsx_write_template(string $path): bool {
     $cell = function ($ref, $v) use ($esc) { return '<c r="' . $ref . '" t="inlineStr"><is><t>' . $esc($v) . '</t></is></c>'; };
     $body = '';
     $rows = [
-        [0 => 'Вопрос', 1 => 'Тип', 2 => 'Дедлайн', 3 => 'Вариант 1'],
-        [0 => 'Устраивает ли график дежурств?', 1 => 'один', 2 => '31.01.2027', 3 => 'Да'],
-        [0 => '', 1 => '', 2 => '', 3 => 'Нет, сменили бы'],
-        [0 => '', 1 => '', 2 => '', 3 => 'Предложу своё'],
-        [0 => 'Какие темы вынести на следующее собрание?', 1 => 'несколько', 2 => '', 3 => 'Безопасность'],
+        [0 => 'Название опроса: график работы дежурств'],
+        [0 => 'Какие темы вынести на собрание в апреле?', 1 => 'несколько', 2 => '31.01.2027', 3 => 'Безопасность'],
         [0 => '', 1 => '', 2 => '', 3 => 'Оборудование'],
         [0 => '', 1 => '', 2 => '', 3 => 'Организационные вопросы'],
+        [0 => 'Устраивает ли вас график дежурств?', 1 => 'один', 2 => '', 3 => 'Да'],
+        [0 => '', 1 => '', 2 => '', 3 => 'Нет'],
+        [0 => '', 1 => '', 2 => '', 3 => 'Затрудняюсь ответить'],
     ];
     for ($i = 0; $i < count($rows); $i++) {
         $r = $i + 1;

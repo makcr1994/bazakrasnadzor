@@ -26,6 +26,19 @@ if ($fullName !== '') {
 $isAdmin = is_admin();
 ?>
 
+<?php
+// Колокольчик непройденных опросов (v79). Тихо: без модуля/таблиц — просто не показываем.
+$pollBellItems = [];
+if (!empty($GLOBALS['currentLogin'])) {
+    try {
+        if (is_file(__DIR__ . '/src/poll-bell.php')) {
+            require_once __DIR__ . '/src/poll-bell.php';
+            $pollBellItems = poll_pending_surveys((string)$GLOBALS['currentLogin']);
+        }
+    } catch (Throwable $e) { $pollBellItems = []; }
+}
+?>
+
 <header class="header">
     <div class="container">
         <div class="header-inner">
@@ -57,6 +70,26 @@ $isAdmin = is_admin();
             </div>
             
             <div class="header-actions">
+            
+            <?php if (!empty($pollBellItems)): ?>
+            <div class="poll-bell" id="pollBell">
+                <button type="button" class="poll-bell-btn" id="pollBellBtn" aria-haspopup="true" aria-expanded="false"
+                        title="Опросы, в которых вы не участвовали">
+                    <i class="fas fa-bell"></i>
+                    <span class="poll-bell-badge"><?= count($pollBellItems) ?></span>
+                </button>
+                <div class="poll-bell-list" id="pollBellList">
+                    <div class="poll-bell-head">Опросы, в которых вы не участвовали</div>
+                    <?php foreach ($pollBellItems as $pb): ?>
+                    <a href="/polls.php?page=poll&amp;id=<?= (int)$pb['id'] ?>">
+                        <i class="fas fa-poll"></i>
+                        <?= htmlspecialchars($pb['title'], ENT_QUOTES, 'UTF-8') ?>
+                    </a>
+                    <?php endforeach; ?>
+                    <a href="/polls.php"><i class="fas fa-th-list"></i> Все опросы</a>
+                </div>
+            </div>
+            <?php endif; ?>
             
                         <button type="button" class="tour-btn" id="tourBtn" title="Обзор портала: что где находится">
                 <i class="fas fa-graduation-cap"></i>
@@ -145,6 +178,75 @@ $isAdmin = is_admin();
         white-space: nowrap;
     }
     .admin-menu-list a:hover { background: var(--accent-bg, #eef2f8); }
+    /* Колокольчик непройденных опросов (v79) */
+    .poll-bell { position: relative; display: inline-block; }
+    .poll-bell-btn {
+        position: relative;
+        background: transparent;
+        border: 1px solid var(--accent-border);
+        border-radius: 999px;
+        color: var(--accent-light);
+        width: 38px;
+        height: 38px;
+        font-size: 1rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background .3s ease, transform .3s ease;
+    }
+    .poll-bell-btn:hover { background: var(--accent-bg); transform: translateY(-1px); }
+    .poll-bell-badge {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        background: #e5484d;
+        color: #fff;
+        border-radius: 999px;
+        font-size: .68rem;
+        font-weight: 700;
+        line-height: 1;
+        padding: 3px 6px;
+        min-width: 16px;
+        text-align: center;
+    }
+    .poll-bell-list {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 280px;
+        max-width: 340px;
+        background: var(--card-bg, #ffffff);
+        color: var(--text-primary, #1c2733);
+        border: 1px solid var(--accent-border, #d7dee8);
+        border-radius: 12px;
+        box-shadow: 0 12px 30px rgba(20, 40, 70, .18);
+        padding: 6px;
+        display: none;
+        z-index: 1000;
+    }
+    .poll-bell.open .poll-bell-list { display: block; }
+    .poll-bell-head {
+        padding: 8px 12px;
+        font-size: .78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        color: var(--text-muted, #7a8899);
+    }
+    .poll-bell-list a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        color: var(--text-primary, #1c2733);
+        text-decoration: none;
+        font-size: .9rem;
+        line-height: 1.3;
+    }
+    .poll-bell-list a i { color: var(--accent-light, #2e6fd0); flex: none; }
+    .poll-bell-list a:hover { background: var(--accent-bg, #eef2f8); }
 </style>
 
 <script src="/js/themes_change.js"> </script>
@@ -164,6 +266,25 @@ $isAdmin = is_admin();
         document.addEventListener('click', function (e) {
             if (!menu.contains(e.target)) {
                 menu.classList.remove('open');
+                btn.setAttribute('aria-expanded', 'false');
+            }
+        });
+    })();
+
+    // Колокольчик опросов: клик открывает/закрывает, клик мимо — закрывает.
+    (function () {
+        var wrap = document.getElementById('pollBell');
+        var btn = document.getElementById('pollBellBtn');
+        if (!wrap || !btn) return;
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var open = wrap.classList.toggle('open');
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        document.addEventListener('click', function (e) {
+            if (!wrap.contains(e.target)) {
+                wrap.classList.remove('open');
                 btn.setAttribute('aria-expanded', 'false');
             }
         });

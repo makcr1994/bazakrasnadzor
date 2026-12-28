@@ -1,4 +1,4 @@
--- Миграция: раздел «Анонимные опросы» (baza1)
+-- Миграция: раздел «Анонимные опросы» (baza1). v79: опрос = несколько вопросов.
 -- MySQL / MariaDB. Idempotent (CREATE TABLE IF NOT EXISTS).
 -- Внимание: идёт в основную базу сайта; бэкап перед применением — по регламенту.
 
@@ -20,9 +20,21 @@ CREATE TABLE IF NOT EXISTS polls (
   INDEX idx_polls_title (title)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS poll_questions (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  poll_id INT UNSIGNED NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  poll_type ENUM('single','multi') NOT NULL DEFAULT 'single',
+  max_choices INT UNSIGNED NULL,
+  allow_other TINYINT(1) NOT NULL DEFAULT 0,
+  sort_order INT NOT NULL DEFAULT 0,
+  INDEX idx_questions_poll (poll_id, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS poll_options (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   poll_id INT UNSIGNED NOT NULL,
+  question_id INT UNSIGNED NOT NULL DEFAULT 0,
   label VARCHAR(190) NOT NULL,
   sort_order INT NOT NULL DEFAULT 0,
   INDEX idx_options_poll (poll_id, sort_order)
@@ -32,6 +44,7 @@ CREATE TABLE IF NOT EXISTS poll_options (
 CREATE TABLE IF NOT EXISTS poll_votes (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   poll_id INT UNSIGNED NOT NULL,
+  question_id INT UNSIGNED NOT NULL DEFAULT 0,
   option_id INT UNSIGNED NOT NULL,
   voted_at DATETIME NOT NULL,
   INDEX idx_votes_poll_opt (poll_id, option_id)

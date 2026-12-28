@@ -23,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('ok', 'Опрос открыт.');
     } elseif ($act === 'delete') {
         poll_db()->beginTransaction();
+        poll_q("DELETE FROM poll_questions WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM poll_options WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM poll_votes   WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM poll_voters  WHERE poll_id = :id", [':id' => $id]);

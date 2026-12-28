@@ -86,15 +86,37 @@ function get_poll(int $id): ?array {
     return $p ?: null;
 }
 
-function get_poll_options(int $pid, bool $withCounts): array {
-    if ($withCounts) {
-        return poll_q("SELECT o.id, o.label, o.sort_order, COALESCE(v.cnt,0) cnt
-                  FROM poll_options o
-                  LEFT JOIN (SELECT option_id, COUNT(*) cnt FROM poll_votes WHERE poll_id = :pid GROUP BY option_id) v
-                       ON v.option_id = o.id
-                  WHERE o.poll_id = :pid ORDER BY o.sort_order, o.id", [':pid' => $pid])->fetchAll();
+function get_poll_questions_full(int $pid): array {
+    $qs = poll_q("SELECT id, title, poll_type, max_choices, allow_other, sort_order FROM poll_questions WHERE poll_id = :id ORDER BY sort_order, id", [':id' => $pid])->fetchAll();
+    if (!$qs) { return []; }
+    $cnts = [];
+    foreach (poll_q("SELECT option_id, COUNT(*) AS c FROM poll_votes WHERE poll_id = :id GROUP BY option_id", [':id' => $pid])->fetchAll() as $r) {
+        $cnts[(int)$r['option_id']] = (int)$r['c'];
     }
-    return poll_q("SELECT id, label, sort_order, 0 AS cnt FROM poll_options WHERE poll_id = :pid ORDER BY sort_order, id", [':pid' => $pid])->fetchAll();
+    $out = [];
+    foreach ($qs as $q) {
+        $qid = (int)$q['id'];
+        $out[$qid] = [
+            'id' => $qid, 'title' => (string)$q['title'],
+            'poll_type' => $q['poll_type'] === 'multi' ? 'multi' : 'single',
+            'max_choices' => $q['max_choices'] !== null ? (int)$q['max_choices'] : 0,
+            'allow_other' => (bool)(int)$q['allow_other'], 'opts' => [],
+        ];
+        foreach (poll_q("SELECT id, label FROM poll_options WHERE poll_id = :id AND question_id = :qid ORDER BY id", [':id' => $pid, ':qid' => $qid])->fetchAll() as $o) {
+            $out[$qid]['opts'][] = ['id' => (int)$o['id'], 'label' => (string)$o['label'], 'cnt' => (int)($cnts[(int)$o['id']] ?? 0)];
+        }
+    }
+    return $out;
+}
+
+function get_card_options(int $pid): array {
+    $qs = get_poll_questions_full($pid);
+    $ret = [];
+    foreach ($qs as $q) {
+        $ret[] = ['title' => $q['title'], 'poll_type' => $q['poll_type'],
+            'max_choices' => $q['max_choices'], 'allow_other' => $q['allow_other'], 'opts' => $q['opts']];
+    }
+    return $ret;
 }
 
 function handle_poll(string $user): void {
@@ -119,9 +141,10 @@ function handle_poll(string $user): void {
     if ($sr === 'creator') { $showResults = $isOwner || $isAdmin; }
     elseif ($sr === 'after_vote') { $showResults = $voted || $closed || $isOwner || $isAdmin; }
     else { $showResults = $closed || $isOwner || $isAdmin; }
-    $opts = get_poll_options($id, $showResults);
+    $questions = get_poll_questions_full($id);
+    if ($questions === []) { flash('err', 'Опрос не настроен: в нём нет вопросов.'); redirect_self('?page=list'); }
     $voters = (int)poll_q("SELECT COUNT(*) c FROM poll_voters WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
-    render_detail($user, $p, $opts, $voted, $closed, $showResults, $voters);
+    render_detail($user, $p, $questions, $voted, $closed, $showResults, $voters);
 }
 
 /* Завершить досрочно / удалить опрос: создатель или админ */
@@ -139,6 +162,7 @@ function poll_close_delete(string $user, array $p, string $mode): void {
     try {
         poll_q("DELETE FROM poll_votes WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM poll_voters WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM poll_questions WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM poll_options WHERE poll_id = :id", [':id' => $id]);
         poll_q("DELETE FROM polls WHERE id = :id", [':id' => $id]);
         poll_db()->commit();
@@ -165,33 +189,40 @@ function cast_vote(string $user, array $p): void {
         redirect_self($base);
     }
 
-    $optionIds = array_map('intval', poll_q("SELECT id FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetchAll(PDO::FETCH_COLUMN));
+    $questions = get_poll_questions_full($id);
+    if ($questions === []) { flash('err', 'all'); redirect_self($base); }
 
-    if ($p['poll_type'] === 'single') {
-        $picked = isset($_POST['option_id']) ? [intval($_POST['option_id'])] : [];
-    } else {
-        $picked = array_map('intval', (array)(isset($_POST['option_ids']) ? $_POST['option_ids'] : []));
+    // Привязка вариантов к вопросам.
+    $optsByQ = [];
+    foreach (poll_q("SELECT id, question_id FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetchAll() as $r) {
+        $optsByQ[(int)$r['question_id']][(int)$r['id']] = true;
     }
 
-    // Вариант «Другое»: добавить как новый вариант и голосовать за него.
-    $otherText = isset($_POST['other_text']) ? trim((string)$_POST['other_text']) : '';
-    if (!empty($p['allow_other']) && $otherText !== '') {
-        $n = poll_q("SELECT COUNT(*) c FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
-        if ($n < 50) {
-            poll_q("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :label, :so)",
-              [':pid' => $id, ':label' => mb_substr($otherText, 0, 190), ':so' => (int)$n + 1000]);
-            // «Другое» нельзя комбинировать с обычными вариантами (по ТЗ §3.5)
-            $picked = [(int)poll_db()->lastInsertId()];
+    // Разбор POST vote[QID] / vote[QID][], other[QID].
+    $byQ = [];
+    foreach ($questions as $qid => $q) { $byQ[$qid] = ['opt' => [], 'other' => '']; }
+    foreach ((array)($_POST['vote'] ?? []) as $qid => $vals) {
+        $qid = (int)$qid;
+        if (!isset($byQ[$qid])) { continue; }
+        foreach ((array)$vals as $v) {
+            if ($v === 'other') { continue; }
+            $v = (int)$v;
+            if ($v > 0) { $byQ[$qid]['opt'][] = $v; }
         }
     }
+    foreach ((array)($_POST['other'] ?? []) as $qid => $t) {
+        $qid = (int)$qid;
+        if (!isset($byQ[$qid])) { continue; }
+        $t = trim((string)$t);
+        if ($t !== '') { $byQ[$qid]['other'] = $t; }
+    }
 
-    $picked = array_values(array_unique(array_filter($picked, function ($v) { return $v > 0; })));
-    $valid = [];
-    foreach ($picked as $i) { if (in_array($i, $optionIds, false)) { $valid[] = $i; } }
-    if (count($valid) === 0) { flash('err', 'Выберите хотя бы один вариант.'); redirect_self($base); }
-    if (!empty($p['max_choices']) && count($valid) > (int)$p['max_choices']) {
-        flash('err', 'Можно выбрать не более ' . (int)$p['max_choices'] . ' вариантов.');
-        redirect_self($base);
+    // Все вопросы должны быть отвечены.
+    foreach ($questions as $qid => $q) {
+        if ($byQ[$qid]['opt'] === [] && $byQ[$qid]['other'] === '') {
+            flash('err', 'all');
+            redirect_self($base);
+        }
     }
 
     $now = now_s();
@@ -199,11 +230,45 @@ function cast_vote(string $user, array $p): void {
         poll_db()->beginTransaction();
         poll_q("INSERT INTO poll_voters (poll_id, login_hash, voted_at) VALUES (:pid, :h, :now)",
           [':pid' => $id, ':h' => login_hash($user), ':now' => $now]);
-        $st = poll_db()->prepare("INSERT INTO poll_votes (poll_id, option_id, voted_at) VALUES (:pid, :oid, :now)");
-        foreach ($valid as $i) { $st->execute([':pid' => $id, ':oid' => $i, ':now' => $now]); }
+        $stO = poll_db()->prepare("INSERT INTO poll_options (poll_id, question_id, label, sort_order) VALUES (:pid, :qid, :l, :so)");
+        $stV = poll_db()->prepare("INSERT INTO poll_votes (poll_id, question_id, option_id, voted_at) VALUES (:pid, :qid, :oid, :now)");
+        foreach ($questions as $qid => $q) {
+            $picked = [];
+            foreach ($byQ[$qid]['opt'] as $oid) {
+                if (isset($optsByQ[$qid][$oid])) { $picked[] = $oid; }
+            }
+            if ($q['allow_other'] && $byQ[$qid]['other'] !== '') {
+                if ($picked !== []) {
+                    poll_db()->rollBack();
+                    flash('err', 'Вариант «Другое» нельзя совмещать с выбором из списка.');
+                    redirect_self($base);
+                }
+                $n = count($optsByQ[$qid] ?? []);
+                if ($n < 50) {
+                    $stO->execute([':pid' => $id, ':qid' => $qid, ':l' => mb_substr($byQ[$qid]['other'], 0, 190), ':so' => $n + 1000]);
+                    $newId = (int)poll_db()->lastInsertId();
+                    $picked = [$newId];
+                    $optsByQ[$qid][$newId] = true;
+                }
+            }
+            if ($picked === []) {
+                poll_db()->rollBack();
+                flash('err', 'Выберите хотя бы один вариант.');
+                redirect_self($base);
+            }
+            $lim = $q['poll_type'] === 'multi' ? (int)$q['max_choices'] : 1;
+            if ($lim > 0 && count($picked) > $lim) {
+                poll_db()->rollBack();
+                flash('err', 'В вопросе «' . $q['title'] . '» можно выбрать не более ' . $lim . ' вариантов.');
+                redirect_self($base);
+            }
+            foreach ($picked as $oid) {
+                $stV->execute([':pid' => $id, ':qid' => $qid, ':oid' => $oid, ':now' => $now]);
+            }
+        }
         poll_db()->commit();
     } catch (Exception $ex) {
-        poll_db()->rollBack();
+        if (poll_db()->inTransaction()) { poll_db()->rollBack(); }
         flash('err', 'Не удалось учесть голос. Если видите это сообщение второй раз — вы уже голосовали.');
         redirect_self($base);
     }
@@ -218,46 +283,61 @@ function handle_create(string $user): void {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $title = trim((string)($_POST['title'] ?? ''));
         $desc  = trim((string)($_POST['description'] ?? ''));
-        $type  = ($_POST['poll_type'] ?? 'single') === 'multi' ? 'multi' : 'single';
-        $raw   = (array)($_POST['options'] ?? []);
-        $opts  = [];
-        foreach ($raw as $o) { $o = trim((string)$o); if ($o !== '') { $opts[] = mb_substr($o, 0, 190); } }
-        // дубли вариантов (без учёта регистра) — вычищаем
-        $seen = []; $uniq = [];
-        foreach ($opts as $o) { $k = lc($o); if (!isset($seen[$k])) { $seen[$k] = 1; $uniq[] = $o; } }
-        $opts = array_slice($uniq, 0, 12);
-        $maxc = isset($_POST['max_choices']) && $_POST['max_choices'] !== '' ? (int)$_POST['max_choices'] : null;
-        if ($type === 'multi' && $maxc !== null) {
-            if ($maxc < 2) { $maxc = null; }
-            elseif ($maxc > count($opts)) { $maxc = max(2, count($opts)); }
-        }
-        $allowOther = !empty($_POST['allow_other']);
         $hidden = !empty($_POST['hidden']);
         $rIn = (string)($_POST['show_results'] ?? 'after_vote');
         $results = in_array($rIn, ['after_vote', 'after_close', 'creator'], true) ? $rIn : 'after_vote';
         $deadline = parse_dt_local((string)($_POST['deadline'] ?? ''));
+        $qIn = (array)($_POST['q'] ?? []);
 
+        $questions = [];
         $errors = [];
-        if ($title === '') { $errors[] = 'Укажите вопрос.'; }
-        if (count($opts) < 2) { $errors[] = 'Нужно минимум 2 варианта ответа.'; }
-        if (count($opts) > 12) { $errors[] = 'Не более 12 вариантов.'; }
+        foreach ($qIn as $qi => $q) {
+            $qt = trim((string)($q['title'] ?? ''));
+            if ($qt === '') { continue; }
+            $rawOpts = (array)($q['opts'] ?? []);
+            $opts = [];
+            foreach ($rawOpts as $o) { $o = trim((string)$o); if ($o !== '') { $opts[] = mb_substr($o, 0, 190); } }
+            // дубли вариантов внутри вопроса (без учёта регистра) — вычищаем
+            $seen = []; $uniq = [];
+            foreach ($opts as $o) { $k = lc($o); if (!isset($seen[$k])) { $seen[$k] = 1; $uniq[] = $o; } }
+            $opts = array_slice($uniq, 0, 12);
+            $type = (($q['type'] ?? 'single') === 'multi') ? 'multi' : 'single';
+            $maxc = isset($q['maxc']) && $q['maxc'] !== '' ? (int)$q['maxc'] : null;
+            if ($type === 'multi' && $maxc !== null) {
+                if ($maxc < 2) { $maxc = null; }
+                elseif ($maxc > count($opts)) { $maxc = max(2, count($opts)); }
+            }
+            if (count($opts) < 2) { $errors[] = 'Вопрос ' . (count($questions) + 1) . ': нужно минимум 2 варианта ответа.'; continue; }
+            $questions[] = ['title' => mb_substr($qt, 0, 255), 'type' => $type, 'maxc' => $maxc, 'allow_other' => !empty($q['allow_other']), 'opts' => $opts];
+        }
+        if ($title === '') { $errors[] = 'Укажите название опроса.'; }
+        if (count($questions) < 1) { $errors[] = 'Нужно хотя бы один вопрос с вариантами.'; }
+        if (count($questions) > 10) { $questions = array_slice($questions, 0, 10); }
         if ($deadline === null && trim((string)($_POST['deadline'] ?? '')) !== '') { $errors[] = 'Не удалось разобрать дедлайн.'; }
-
         if ($errors) { render_create($user, implode(' ', $errors), $_POST); exit; }
 
-        poll_db()->beginTransaction();
+        $first = $questions[0];
         try {
+            poll_db()->beginTransaction();
             poll_q("INSERT INTO polls (title, description, poll_type, max_choices, allow_other, show_results, hidden, deadline, created_by, created_at)
                VALUES (:t,:d,:ty,:mx,:ao,:sr,:hd,:dl,:by,:ca)",
-              [':t' => mb_substr($title, 0, 255), ':d' => mb_substr($desc, 0, 2000), ':ty' => $type,
-               ':mx' => $maxc, ':ao' => $allowOther ? 1 : 0, ':sr' => $results, ':hd' => $hidden ? 1 : 0,
+              [':t' => mb_substr($title, 0, 255), ':d' => mb_substr($desc, 0, 2000), ':ty' => $first['type'],
+               ':mx' => $first['maxc'], ':ao' => $first['allow_other'] ? 1 : 0, ':sr' => $results, ':hd' => $hidden ? 1 : 0,
                ':dl' => $deadline, ':by' => $user, ':ca' => now_s()]);
             $pid = (int)poll_db()->lastInsertId();
-            $st = poll_db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
-            foreach ($opts as $i => $label) { $st->execute([':pid' => $pid, ':l' => $label, ':so' => $i]); }
+            $stQ = poll_db()->prepare("INSERT INTO poll_questions (poll_id, title, poll_type, max_choices, allow_other, sort_order) VALUES (:pid, :t, :ty, :mx, :ao, :so)");
+            $stO = poll_db()->prepare("INSERT INTO poll_options (poll_id, question_id, label, sort_order) VALUES (:pid, :qid, :l, :so)");
+            foreach ($questions as $qi => $q) {
+                $stQ->execute([':pid' => $pid, ':t' => $q['title'], ':ty' => $q['type'], ':mx' => $q['maxc'],
+                    ':ao' => $q['allow_other'] ? 1 : 0, ':so' => $qi]);
+                $qid = (int)poll_db()->lastInsertId();
+                $opts = $q['opts'];
+                if ($q['allow_other']) { $opts[] = 'Другое (свой вариант)'; }
+                foreach ($opts as $i2 => $label) { $stO->execute([':pid' => $pid, ':qid' => $qid, ':l' => $label, ':so' => $i2]); }
+            }
             poll_db()->commit();
         } catch (Exception $ex) {
-            poll_db()->rollBack();
+            if (poll_db()->inTransaction()) { poll_db()->rollBack(); }
             render_create($user, 'Ошибка сохранения.', $_POST); exit;
         }
         flash('ok', 'Опрос опубликован.');
@@ -290,10 +370,13 @@ function import_preview(): void {
         else { throw new RuntimeException('Поддерживаются только .xlsx и .csv.'); }
     } catch (RuntimeException $ex) { flash('err', $ex->getMessage()); redirect_self('?page=import'); }
 
-    $blocks = parse_poll_blocks($rows);
+    $data = parse_poll_blocks($rows);
+    $blocks = isset($data['blocks']) && is_array($data['blocks']) ? $data['blocks'] : [];
+    $fileTitle = isset($data['title']) && is_string($data['title']) ? (string)$data['title'] : '';
     if (count($blocks) > 20) { $blocks = array_slice($blocks, 0, 20); }
+    // Дедуп по нормализованному названию вопроса (теперь — poll_questions.title).
     $existing = [];
-    foreach (poll_q("SELECT title FROM polls")->fetchAll(PDO::FETCH_COLUMN) as $t) { $existing[norm_title($t)] = 1; }
+    foreach (poll_q("SELECT title FROM poll_questions")->fetchAll(PDO::FETCH_COLUMN) as $t) { $existing[norm_title($t)] = 1; }
     $seenInFile = [];
     foreach ($blocks as &$b) {
         if ($b['err'] === null) {
@@ -308,33 +391,44 @@ function import_preview(): void {
         }
     }
     unset($b);
-    $_SESSION['import_preview'] = $blocks;
-    render_import_step2($blocks);
+    $_SESSION['import_preview'] = ['blocks' => $blocks, 'title' => $fileTitle,
+        'deadline' => (isset($blocks[0]['dl']) && (string)$blocks[0]['dl'] !== '') ? (string)$blocks[0]['dl'] : ''];
+    render_import_step2(['blocks' => $blocks, 'title' => $fileTitle,
+        'deadline' => (isset($blocks[0]['dl']) && (string)$blocks[0]['dl'] !== '') ? (string)$blocks[0]['dl'] : '']);
 }
 
 function import_commit(): void {
-    $blocks = isset($_SESSION['import_preview']) && is_array($_SESSION['import_preview']) ? $_SESSION['import_preview'] : [];
+    $st = isset($_SESSION['import_preview']) && is_array($_SESSION['import_preview']) ? $_SESSION['import_preview'] : [];
     unset($_SESSION['import_preview']);
+    $blocks = isset($st['blocks']) && is_array($st['blocks']) ? $st['blocks'] : [];
+    $fileTitle = isset($st['title']) && is_string($st['title']) ? $st['title'] : '';
+    $pollTitle = trim((string)($_POST['poll_title'] ?? ''));
+    if ($pollTitle === '') { $pollTitle = $fileTitle !== '' ? $fileTitle : 'Опрос из импорта'; }
+    $dt = isset($st['deadline']) && is_string($st['deadline']) && $st['deadline'] !== '' ? parse_block_deadline($st['deadline'])[0] : null;
     $ok = 0; $skip = 0;
-    foreach ($blocks as $b) {
-        if (!empty($b['err'])) { $skip++; continue; }
-        $dt = isset($b['dl_sql']) ? $b['dl_sql'] : null;
-        if ($dt === null && ($b['dl'] ?? '') !== '') { list($dt, ) = parse_block_deadline($b['dl']); }
-        $now = now_s();
-        try {
-            poll_db()->beginTransaction();
-            poll_q("INSERT INTO polls (title, description, poll_type, allow_other, show_results, hidden, deadline, created_by, created_at, imported)
-               VALUES (:t,'','single',0,'after_vote',0,:dl,:by,:ca,1)",
-              [':t' => mb_substr($b['q'], 0, 255), ':dl' => $dt, ':by' => $b['created_by'] ?? current_user(), ':ca' => $now]);
-            $pid = (int)poll_db()->lastInsertId();
-            $st = poll_db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
+    try {
+        poll_db()->beginTransaction();
+        poll_q("INSERT INTO polls (title, description, poll_type, allow_other, show_results, hidden, deadline, created_by, created_at, imported)
+           VALUES (:t,'','single',0,'after_vote',0,:dl,:by,:ca,1)",
+          [':t' => mb_substr($pollTitle, 0, 255), ':dl' => $dt, ':by' => current_user(), ':ca' => now_s()]);
+        $pid = (int)poll_db()->lastInsertId();
+        $stQ = poll_db()->prepare("INSERT INTO poll_questions (poll_id, title, poll_type, allow_other, sort_order) VALUES (:pid, :t, :ty, :ao, :so)");
+        $stO = poll_db()->prepare("INSERT INTO poll_options (poll_id, question_id, label, sort_order) VALUES (:pid, :qid, :l, :so)");
+        foreach ($blocks as $qi => $b) {
+            if (!empty($b['err'])) { $skip++; continue; }
+            $stQ->execute([':pid' => $pid, ':t' => mb_substr($b['q'], 0, 255), ':ty' => $b['type'],
+                ':ao' => !empty($b['allow_other']) ? 1 : 0, ':so' => $qi]);
+            $qid = (int)poll_db()->lastInsertId();
             $n = 0;
-            foreach ($b['opts'] as $o) { $st->execute([':pid' => $pid, ':l' => mb_substr((string)$o, 0, 190), ':so' => $n]); $n++; }
-            poll_db()->commit();
+            foreach ($b['opts'] as $o) { $stO->execute([':pid' => $pid, ':qid' => $qid, ':l' => mb_substr((string)$o, 0, 190), ':so' => $n]); $n++; }
             $ok++;
-        } catch (Exception $ex) { poll_db()->rollBack(); $skip++; }
+        }
+        poll_db()->commit();
+    } catch (Exception $ex) {
+        if (poll_db()->inTransaction()) { poll_db()->rollBack(); }
+        render_import_step3(0, count($blocks), $pollTitle); exit;
     }
-    render_import_step3($ok, $skip);
+    render_import_step3($ok, $skip, $pollTitle);
 }
 
 function send_import_template(): void {

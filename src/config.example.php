@@ -4,18 +4,17 @@
 
 return [
     'db' => [
-        // База Test — та же, что у доски вопросов (announcements.php использует db('test')).
-        // Реквизиты — константы DB_TEST_* из config.php (дефолт halcheeva / halcheeva123).
-        'dsn'  => 'mysql:host=127.0.0.1;dbname=Test;charset=utf8mb4',
-        'user' => 'DB_TEST_USER',
-        'pass' => 'DB_TEST_PASSWORD',
+        // Основной вариант — MySQL/MariaDB сайта:
+        'dsn'  => 'mysql:host=127.0.0.1;dbname=baza1;charset=utf8mb4',
+        'user' => 'baza1',
+        'pass' => 'CHANGE_ME',
 
         // Для смоука/локальной разработки: файл SQLite (тогда dsn не используется)
         'sqlite_file' => '',
     ],
 
     'session_name' => 'BZSESSID',
-    'timezone'     => 'Europe/Krasnoyarsk',
+    'timezone'     => 'Asia/Krasnoyarsk',
 
     // Соль для хеша логина (полл_voters.login_hash). Меняете — «уже голосовал» сбрасывается.
     'secret' => 'CHANGE_ME_SALT',

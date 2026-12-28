@@ -1,7 +1,7 @@
 <?php
 /**
  * Модуль «Анонимные опросы» — bootstrap: сессия, БД, CSRF, права, время.
- * Конвенции baza1: PHP 7.3, без composer, prepared statements, Europe/Krasnoyarsk.
+ * Конвенции baza1: PHP 7.3, без composer, prepared statements, Asia/Krasnoyarsk (fallback-safe).
  */
 
 if (!defined('POLLS_BOOTSTRAP')) {
@@ -51,6 +51,10 @@ function q(string $sql, array $params = []): PDOStatement {
 
 function current_user(): string {
     $u = isset($_SERVER['REMOTE_USER']) ? (string)$_SERVER['REMOTE_USER'] : '';
+    if ($u === '') {
+        $envUser = getenv('POLLS_SMOKE_USER');
+        if ($envUser !== false && $envUser !== '') { return (string)$envUser; }
+    }
     if ($u === '' && poll_cfg('smoke_user')) { $u = (string)poll_cfg('smoke_user'); }
     return $u;
 }
@@ -90,7 +94,17 @@ function can_create(): bool { return creator_mode() === 'all' || is_admin(); }
 /** Текущее время как строка 'Y-m-d H:i:s' в таймзоне модуля (сравнение строками, не strtotime). */
 function now_s(): string { return (new DateTime('now', poll_tz()))->format('Y-m-d H:i:s'); }
 
-function poll_tz(): DateTimeZone { return new DateTimeZone((string)poll_cfg('timezone', 'Europe/Krasnoyarsk')); }
+function poll_tz(): DateTimeZone {
+    static $tzObj = null;
+    if ($tzObj === null) {
+        $tzObj = new DateTimeZone('UTC');
+        foreach ([(string)poll_cfg('timezone', ''), 'Asia/Krasnoyarsk', date_default_timezone_get()] as $c) {
+            if ($c === '') { continue; }
+            try { $tzObj = new DateTimeZone($c); break; } catch (Throwable $e) { error_log('[polls] bad timezone, fallback: '.$c); }
+        }
+    }
+    return $tzObj;
+}
 
 /** Парсинг ввода дедлайна (datetime-local, дд.мм.гггг) → 'Y-m-d H:i:s'. null если не распознано. */
 function parse_dt_local(?string $s): ?string {
@@ -138,7 +152,8 @@ function e($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'
 
 function flash(string $key, ?string $val = null) {
     if ($val !== null) { $_SESSION['flash'][$key] = $val; return null; }
-    $v = isset($_SESSION['flash'][$key]) ? $_SESSION['flash'][$key] : null;
-    if (array_key_exists($key, $_SESSION['flash'])) { unset($_SESSION['flash'][$key]); }
+    if (!isset($_SESSION['flash']) || !is_array($_SESSION['flash'])) { return null; }
+    $v = array_key_exists($key, $_SESSION['flash']) ? $_SESSION['flash'][$key] : null;
+    if ($v !== null) { unset($_SESSION['flash'][$key]); }
     return $v;
 }

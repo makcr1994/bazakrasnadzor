@@ -9,7 +9,7 @@ return [
         'sqlite_file' => __DIR__ . '/../tests/var/polls.sqlite',
     ],
     'session_name' => 'BZSESSID',
-    'timezone'     => 'Europe/Krasnoyarsk',
+    'timezone'     => 'Asia/Krasnoyarsk',
     'secret'       => 'smoke-salt',
     'admins'       => ['admin'],
     'login_url'    => '/',

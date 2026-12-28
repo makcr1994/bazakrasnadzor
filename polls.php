@@ -33,13 +33,13 @@ function handle_list(string $user): void {
     $sort = isset($_GET['sort']) && $_GET['sort'] === 'votes' ? 'votes' : 'new';
     $qs   = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
     $mine = isset($_GET['mine']) && $_GET['mine'] === '1';
-    $admin = is_admin($user);
+    $admin = poll_is_admin($user);
 
-    $polls = q("SELECT * FROM polls ORDER BY created_at DESC, id DESC")->fetchAll();
-    $voteCounts  = q("SELECT poll_id, COUNT(*) c FROM poll_votes GROUP BY poll_id")->fetchAll();
-    $voterCounts = q("SELECT poll_id, COUNT(*) c FROM poll_voters GROUP BY poll_id")->fetchAll();
+    $polls = poll_q("SELECT * FROM polls ORDER BY created_at DESC, id DESC")->fetchAll();
+    $voteCounts  = poll_q("SELECT poll_id, COUNT(*) c FROM poll_votes GROUP BY poll_id")->fetchAll();
+    $voterCounts = poll_q("SELECT poll_id, COUNT(*) c FROM poll_voters GROUP BY poll_id")->fetchAll();
     $votedMap = [];
-    $vot = q("SELECT poll_id FROM poll_voters WHERE login_hash = :h", [':h' => login_hash($user)])->fetchAll();
+    $vot = poll_q("SELECT poll_id FROM poll_voters WHERE login_hash = :h", [':h' => login_hash($user)])->fetchAll();
     foreach ($vot as $r) { $votedMap[(int)$r['poll_id']] = true; }
 
     $votes = []; foreach ($voteCounts as $r) { $votes[(int)$r['poll_id']] = (int)$r['c']; }
@@ -81,19 +81,19 @@ function handle_list(string $user): void {
 /* =============== Страница опроса + голосование =============== */
 
 function get_poll(int $id): ?array {
-    $p = q("SELECT * FROM polls WHERE id = :id", [':id' => $id])->fetch();
+    $p = poll_q("SELECT * FROM polls WHERE id = :id", [':id' => $id])->fetch();
     return $p ?: null;
 }
 
 function get_poll_options(int $pid, bool $withCounts): array {
     if ($withCounts) {
-        return q("SELECT o.id, o.label, o.sort_order, COALESCE(v.cnt,0) cnt
+        return poll_q("SELECT o.id, o.label, o.sort_order, COALESCE(v.cnt,0) cnt
                   FROM poll_options o
                   LEFT JOIN (SELECT option_id, COUNT(*) cnt FROM poll_votes WHERE poll_id = :pid GROUP BY option_id) v
                        ON v.option_id = o.id
                   WHERE o.poll_id = :pid ORDER BY o.sort_order, o.id", [':pid' => $pid])->fetchAll();
     }
-    return q("SELECT id, label, sort_order, 0 AS cnt FROM poll_options WHERE poll_id = :pid ORDER BY sort_order, id", [':pid' => $pid])->fetchAll();
+    return poll_q("SELECT id, label, sort_order, 0 AS cnt FROM poll_options WHERE poll_id = :pid ORDER BY sort_order, id", [':pid' => $pid])->fetchAll();
 }
 
 function handle_poll(string $user): void {
@@ -104,11 +104,11 @@ function handle_poll(string $user): void {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') { cast_vote($user, $p); /* cast_vote делает redirect/exit */ }
 
     $lh = login_hash($user);
-    $voted = (bool)q("SELECT 1 FROM poll_voters WHERE poll_id = :pid AND login_hash = :h", [':pid' => $id, ':h' => $lh])->fetch();
+    $voted = (bool)poll_q("SELECT 1 FROM poll_voters WHERE poll_id = :pid AND login_hash = :h", [':pid' => $id, ':h' => $lh])->fetch();
     $closed = poll_is_closed($p);
     $showResults = $p['show_results'] === 'after_vote' ? ($voted || $closed) : $closed;
     $opts = get_poll_options($id, $showResults);
-    $voters = (int)q("SELECT COUNT(*) c FROM poll_voters WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
+    $voters = (int)poll_q("SELECT COUNT(*) c FROM poll_voters WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
     render_detail($user, $p, $opts, $voted, $closed, $showResults, $voters);
 }
 
@@ -121,12 +121,12 @@ function cast_vote(string $user, array $p): void {
     $id = (int)$p['id'];
     $base = '?page=poll&id=' . $id;
     if (poll_is_closed($p)) { flash('err', 'Опрос закрыт — голос не учтён.'); redirect_self($base); }
-    if ((bool)q("SELECT 1 FROM poll_voters WHERE poll_id = :pid AND login_hash = :h", [':pid' => $id, ':h' => login_hash($user)])->fetch()) {
+    if ((bool)poll_q("SELECT 1 FROM poll_voters WHERE poll_id = :pid AND login_hash = :h", [':pid' => $id, ':h' => login_hash($user)])->fetch()) {
         flash('err', 'already');
         redirect_self($base);
     }
 
-    $optionIds = array_map('intval', q("SELECT id FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetchAll(PDO::FETCH_COLUMN));
+    $optionIds = array_map('intval', poll_q("SELECT id FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetchAll(PDO::FETCH_COLUMN));
 
     if ($p['poll_type'] === 'single') {
         $picked = isset($_POST['option_id']) ? [intval($_POST['option_id'])] : [];
@@ -137,12 +137,12 @@ function cast_vote(string $user, array $p): void {
     // Вариант «Другое»: добавить как новый вариант и голосовать за него.
     $otherText = isset($_POST['other_text']) ? trim((string)$_POST['other_text']) : '';
     if (!empty($p['allow_other']) && $otherText !== '') {
-        $n = q("SELECT COUNT(*) c FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
+        $n = poll_q("SELECT COUNT(*) c FROM poll_options WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
         if ($n < 50) {
-            q("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :label, :so)",
+            poll_q("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :label, :so)",
               [':pid' => $id, ':label' => mb_substr($otherText, 0, 190), ':so' => (int)$n + 1000]);
             // «Другое» нельзя комбинировать с обычными вариантами (по ТЗ §3.5)
-            $picked = [(int)db()->lastInsertId()];
+            $picked = [(int)poll_db()->lastInsertId()];
         }
     }
 
@@ -157,14 +157,14 @@ function cast_vote(string $user, array $p): void {
 
     $now = now_s();
     try {
-        db()->beginTransaction();
-        q("INSERT INTO poll_voters (poll_id, login_hash, voted_at) VALUES (:pid, :h, :now)",
+        poll_db()->beginTransaction();
+        poll_q("INSERT INTO poll_voters (poll_id, login_hash, voted_at) VALUES (:pid, :h, :now)",
           [':pid' => $id, ':h' => login_hash($user), ':now' => $now]);
-        $st = db()->prepare("INSERT INTO poll_votes (poll_id, option_id, voted_at) VALUES (:pid, :oid, :now)");
+        $st = poll_db()->prepare("INSERT INTO poll_votes (poll_id, option_id, voted_at) VALUES (:pid, :oid, :now)");
         foreach ($valid as $i) { $st->execute([':pid' => $id, ':oid' => $i, ':now' => $now]); }
-        db()->commit();
+        poll_db()->commit();
     } catch (Exception $ex) {
-        db()->rollBack();
+        poll_db()->rollBack();
         flash('err', 'Не удалось учесть голос. Если видите это сообщение второй раз — вы уже голосовали.');
         redirect_self($base);
     }
@@ -205,19 +205,19 @@ function handle_create(string $user): void {
 
         if ($errors) { render_create($user, implode(' ', $errors), $_POST); exit; }
 
-        db()->beginTransaction();
+        poll_db()->beginTransaction();
         try {
-            q("INSERT INTO polls (title, description, poll_type, max_choices, allow_other, show_results, hidden, deadline, created_by, created_at)
+            poll_q("INSERT INTO polls (title, description, poll_type, max_choices, allow_other, show_results, hidden, deadline, created_by, created_at)
                VALUES (:t,:d,:ty,:mx,:ao,:sr,:hd,:dl,:by,:ca)",
               [':t' => mb_substr($title, 0, 255), ':d' => mb_substr($desc, 0, 2000), ':ty' => $type,
                ':mx' => $maxc, ':ao' => $allowOther ? 1 : 0, ':sr' => $results, ':hd' => $hidden ? 1 : 0,
                ':dl' => $deadline, ':by' => $user, ':ca' => now_s()]);
-            $pid = (int)db()->lastInsertId();
-            $st = db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
+            $pid = (int)poll_db()->lastInsertId();
+            $st = poll_db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
             foreach ($opts as $i => $label) { $st->execute([':pid' => $pid, ':l' => $label, ':so' => $i]); }
-            db()->commit();
+            poll_db()->commit();
         } catch (Exception $ex) {
-            db()->rollBack();
+            poll_db()->rollBack();
             render_create($user, 'Ошибка сохранения.', $_POST); exit;
         }
         flash('ok', 'Опрос опубликован.');
@@ -253,7 +253,7 @@ function import_preview(): void {
     $blocks = parse_poll_blocks($rows);
     if (count($blocks) > 20) { $blocks = array_slice($blocks, 0, 20); }
     $existing = [];
-    foreach (q("SELECT title FROM polls")->fetchAll(PDO::FETCH_COLUMN) as $t) { $existing[norm_title($t)] = 1; }
+    foreach (poll_q("SELECT title FROM polls")->fetchAll(PDO::FETCH_COLUMN) as $t) { $existing[norm_title($t)] = 1; }
     $seenInFile = [];
     foreach ($blocks as &$b) {
         if ($b['err'] === null) {
@@ -282,17 +282,17 @@ function import_commit(): void {
         if ($dt === null && ($b['dl'] ?? '') !== '') { list($dt, ) = parse_block_deadline($b['dl']); }
         $now = now_s();
         try {
-            db()->beginTransaction();
-            q("INSERT INTO polls (title, description, poll_type, allow_other, show_results, hidden, deadline, created_by, created_at, imported)
+            poll_db()->beginTransaction();
+            poll_q("INSERT INTO polls (title, description, poll_type, allow_other, show_results, hidden, deadline, created_by, created_at, imported)
                VALUES (:t,'','single',0,'after_vote',0,:dl,:by,:ca,1)",
               [':t' => mb_substr($b['q'], 0, 255), ':dl' => $dt, ':by' => $b['created_by'] ?? current_user(), ':ca' => $now]);
-            $pid = (int)db()->lastInsertId();
-            $st = db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
+            $pid = (int)poll_db()->lastInsertId();
+            $st = poll_db()->prepare("INSERT INTO poll_options (poll_id, label, sort_order) VALUES (:pid, :l, :so)");
             $n = 0;
             foreach ($b['opts'] as $o) { $st->execute([':pid' => $pid, ':l' => mb_substr((string)$o, 0, 190), ':so' => $n]); $n++; }
-            db()->commit();
+            poll_db()->commit();
             $ok++;
-        } catch (Exception $ex) { db()->rollBack(); $skip++; }
+        } catch (Exception $ex) { poll_db()->rollBack(); $skip++; }
     }
     render_import_step3($ok, $skip);
 }

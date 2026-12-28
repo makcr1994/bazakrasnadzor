@@ -59,7 +59,7 @@ function render_list(string $user, array $polls, string $filter, string $sort, s
 
     $cards = '';
     foreach ($polls as $p) {
-        $cards .= poll_card($p, is_admin($user));
+        $cards .= poll_card($p, poll_is_admin($user));
     }
     if ($polls === []) { $cards = '<div class="pempty">Опросов по вашему запросу не найдено</div>'; }
 
@@ -232,7 +232,7 @@ function render_detail(string $user, array $p, array $opts, bool $voted, bool $c
         . '<div>Источник: ' . e($p['imported'] ? 'импорт из Excel' : 'создан на сайте') . '</div></div>'
         . '<div class="pactions" style="margin-top:14px">'
         . '<button class="pbtn" type="button" data-copy="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '">🔗 Скопировать ссылку</button>'
-        . (is_admin($user) ? '<a class="pbtn" href="' . e(poll_self()) . '?page=admin">Админка</a>' : '')
+        . (poll_is_admin($user) ? '<a class="pbtn" href="' . e(poll_self()) . '?page=admin">Админка</a>' : '')
         . '</div></div>';
 
     $content = '<a class="pbacklink" href="' . e(poll_self()) . '?page=list">← К списку анонимных опросов</a>'

@@ -27,7 +27,7 @@ function poll_cfg($k, $d = null) {
     return array_key_exists($k, $POLLS_CFG) ? $POLLS_CFG[$k] : $d;
 }
 
-function db(): PDO {
+function poll_db(): PDO {
     static $pdo = null;
     if ($pdo === null) {
         $c = poll_cfg('db');
@@ -43,8 +43,8 @@ function db(): PDO {
 }
 
 /** Подготовленный запрос. */
-function q(string $sql, array $params = []): PDOStatement {
-    $st = db()->prepare($sql);
+function poll_q(string $sql, array $params = []): PDOStatement {
+    $st = poll_db()->prepare($sql);
     $st->execute($params);
     return $st;
 }
@@ -70,26 +70,26 @@ function login_hash(string $user): string {
     return hash_hmac('sha256', $user, (string)poll_cfg('secret', 'change-me'));
 }
 
-function csrf_token(): string {
+function poll_csrf_token(): string {
     if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(16)); }
     return (string)$_SESSION['csrf'];
 }
-function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . csrf_token() . '">'; }
+function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . poll_csrf_token() . '">'; }
 function csrf_check(): void {
     $t = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
-    if ($t === '' || !hash_equals(csrf_token(), $t)) { http_response_code(403); exit('CSRF-проверка не пройдена.'); }
+    if ($t === '' || !hash_equals(poll_csrf_token(), $t)) { http_response_code(403); exit('CSRF-проверка не пройдена.'); }
 }
 
-function is_admin(string $user = ''): bool {
+function poll_is_admin(string $user = ''): bool {
     $u = $user !== '' ? $user : current_user();
     return in_array($u, (array)poll_cfg('admins', []), true);
 }
 
 function creator_mode(): string {
-    $r = q("SELECT value FROM poll_settings WHERE k = 'creator_mode'")->fetch();
+    $r = poll_q("SELECT value FROM poll_settings WHERE k = 'creator_mode'")->fetch();
     return $r && $r['value'] === 'all' ? 'all' : 'admins';
 }
-function can_create(): bool { return creator_mode() === 'all' || is_admin(); }
+function can_create(): bool { return creator_mode() === 'all' || poll_is_admin(); }
 
 /** Текущее время как строка 'Y-m-d H:i:s' в таймзоне модуля (сравнение строками, не strtotime). */
 function now_s(): string { return (new DateTime('now', poll_tz()))->format('Y-m-d H:i:s'); }

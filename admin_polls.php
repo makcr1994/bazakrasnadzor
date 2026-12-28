@@ -9,28 +9,28 @@ require __DIR__ . '/src/bootstrap.php';
 require __DIR__ . '/src/views.php';
 
 $user = require_user();
-if (!is_admin($user)) { render_no_access(); exit; }
+if (!poll_is_admin($user)) { render_no_access(); exit; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $act = (string)($_POST['action'] ?? '');
     $id = (int)($_POST['id'] ?? 0);
     if ($act === 'close') {
-        q("UPDATE polls SET closed = 1 WHERE id = :id", [':id' => $id]);
+        poll_q("UPDATE polls SET closed = 1 WHERE id = :id", [':id' => $id]);
         flash('ok', 'Опрос закрыт.');
     } elseif ($act === 'open') {
-        q("UPDATE polls SET closed = 0 WHERE id = :id", [':id' => $id]);
+        poll_q("UPDATE polls SET closed = 0 WHERE id = :id", [':id' => $id]);
         flash('ok', 'Опрос открыт.');
     } elseif ($act === 'delete') {
-        db()->beginTransaction();
-        q("DELETE FROM poll_options WHERE poll_id = :id", [':id' => $id]);
-        q("DELETE FROM poll_votes   WHERE poll_id = :id", [':id' => $id]);
-        q("DELETE FROM poll_voters  WHERE poll_id = :id", [':id' => $id]);
-        q("DELETE FROM polls        WHERE id = :id", [':id' => $id]);
-        db()->commit();
+        poll_db()->beginTransaction();
+        poll_q("DELETE FROM poll_options WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM poll_votes   WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM poll_voters  WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM polls        WHERE id = :id", [':id' => $id]);
+        poll_db()->commit();
         flash('ok', 'Опрос удалён вместе с голосами.');
     } elseif ($act === 'creator_mode') {
-        q("UPDATE poll_settings SET value = :v WHERE k = 'creator_mode'",
+        poll_q("UPDATE poll_settings SET value = :v WHERE k = 'creator_mode'",
           [':v' => (($_POST['mode'] ?? '') === 'all') ? 'all' : 'admins']);
         flash('ok', 'Настройка сохранена.');
     }
@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $mode = creator_mode();
-$rows = q("SELECT p.id, p.title, p.hidden, p.closed, p.deadline, p.created_by, p.created_at, p.imported,
+$rows = poll_q("SELECT p.id, p.title, p.hidden, p.closed, p.deadline, p.created_by, p.created_at, p.imported,
                   (SELECT COUNT(*) FROM poll_voters v WHERE v.poll_id = p.id) voters,
                   (SELECT COUNT(*) FROM poll_options o WHERE o.poll_id = p.id) opts
            FROM polls p ORDER BY p.created_at DESC, p.id DESC")->fetchAll();

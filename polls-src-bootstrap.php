@@ -1,0 +1,144 @@
+<?php
+/**
+ * Модуль «Анонимные опросы» — bootstrap: сессия, БД, CSRF, права, время.
+ * Конвенции baza1: PHP 7.3, без composer, prepared statements, Europe/Krasnoyarsk.
+ */
+
+if (!defined('POLLS_BOOTSTRAP')) {
+    define('POLLS_BOOTSTRAP', 1);
+
+    error_reporting(E_ALL);
+    if (function_exists('mb_internal_encoding')) { mb_internal_encoding('UTF-8'); }
+
+    $cfgFile = __DIR__ . '/config_polls.php';
+    if (!is_file($cfgFile)) { $cfgFile = __DIR__ . '/config.example.php'; }
+    $POLLS_CFG = require $cfgFile;
+    if (!is_array($POLLS_CFG)) { http_response_code(500); exit('Ошибка конфигурации модуля опросов.'); }
+
+    if (session_status() === PHP_SESSION_NONE) {
+        session_name($POLLS_CFG['session_name'] ?: 'BZSESSID');
+        session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        @session_start();
+    }
+}
+
+function poll_cfg($k, $d = null) {
+    global $POLLS_CFG;
+    return array_key_exists($k, $POLLS_CFG) ? $POLLS_CFG[$k] : $d;
+}
+
+function db(): PDO {
+    static $pdo = null;
+    if ($pdo === null) {
+        $c = poll_cfg('db');
+        if (!empty($c['sqlite_file'])) {
+            $pdo = new PDO('sqlite:' . $c['sqlite_file']);
+        } else {
+            $pdo = new PDO($c['dsn'], $c['user'], $c['pass']);
+        }
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    }
+    return $pdo;
+}
+
+/** Подготовленный запрос. */
+function q(string $sql, array $params = []): PDOStatement {
+    $st = db()->prepare($sql);
+    $st->execute($params);
+    return $st;
+}
+
+function current_user(): string {
+    $u = isset($_SERVER['REMOTE_USER']) ? (string)$_SERVER['REMOTE_USER'] : '';
+    if ($u === '' && poll_cfg('smoke_user')) { $u = (string)poll_cfg('smoke_user'); }
+    return $u;
+}
+
+function require_user(): string {
+    $u = current_user();
+    if ($u === '') { header('Location: ' . poll_cfg('login_url', '/')); exit; }
+    return $u;
+}
+
+/** Хеш логина для poll_voters (соль из config.secret). Сам логин в БД не попадает. */
+function login_hash(string $user): string {
+    return hash_hmac('sha256', $user, (string)poll_cfg('secret', 'change-me'));
+}
+
+function csrf_token(): string {
+    if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(16)); }
+    return (string)$_SESSION['csrf'];
+}
+function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . csrf_token() . '">'; }
+function csrf_check(): void {
+    $t = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
+    if ($t === '' || !hash_equals(csrf_token(), $t)) { http_response_code(403); exit('CSRF-проверка не пройдена.'); }
+}
+
+function is_admin(string $user = ''): bool {
+    $u = $user !== '' ? $user : current_user();
+    return in_array($u, (array)poll_cfg('admins', []), true);
+}
+
+function creator_mode(): string {
+    $r = q("SELECT value FROM poll_settings WHERE k = 'creator_mode'")->fetch();
+    return $r && $r['value'] === 'all' ? 'all' : 'admins';
+}
+function can_create(): bool { return creator_mode() === 'all' || is_admin(); }
+
+/** Текущее время как строка 'Y-m-d H:i:s' в таймзоне модуля (сравнение строками, не strtotime). */
+function now_s(): string { return (new DateTime('now', poll_tz()))->format('Y-m-d H:i:s'); }
+
+function poll_tz(): DateTimeZone { return new DateTimeZone((string)poll_cfg('timezone', 'Europe/Krasnoyarsk')); }
+
+/** Парсинг ввода дедлайна (datetime-local, дд.мм.гггг) → 'Y-m-d H:i:s'. null если не распознано. */
+function parse_dt_local(?string $s): ?string {
+    $s = trim((string)$s);
+    if ($s === '') { return null; }
+    foreach (['Y-m-d\TH:i:s', 'Y-m-d\TH:i', 'Y-m-d H:i:s', 'Y-m-d H:i', 'd.m.Y H:i', 'd.m.Y'] as $fmt) {
+        $d = DateTime::createFromFormat($fmt, $s, poll_tz());
+        if ($d !== false && $d->format($fmt) === $s) { return $d->format('Y-m-d H:i:s'); }
+    }
+    return null;
+}
+
+function fmt_dt(?string $s): string {
+    if (!$s) { return ''; }
+    $d = DateTime::createFromFormat('Y-m-d H:i:s', (string)$s);
+    return $d ? $d->format('d.m.Y H:i') : '';
+}
+
+function days_left(?string $deadline): ?int {
+    if (!$deadline) { return null; }
+    $end = DateTime::createFromFormat('Y-m-d H:i:s', (string)$deadline, poll_tz());
+    if (!$end) { return null; }
+    $now = new DateTime('now', poll_tz());
+    return (int)ceil(($end->getTimestamp() - $now->getTimestamp()) / 86400);
+}
+
+/** Опрос закрыт: ручной признак или дедлайн прошёл (строковое сравнение локального времени). */
+function poll_is_closed(array $poll): bool {
+    if ((int)$poll['closed'] === 1) { return true; }
+    if (!empty($poll['deadline'])) { return now_s() >= (string)$poll['deadline']; }
+    return false;
+}
+
+function lc(string $s): string {
+    return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+}
+
+/** Нормализация заголовка для дедупликации импорта. */
+function norm_title(string $s): string {
+    $s = preg_replace('/\s+/u', ' ', trim($s));
+    return lc($s);
+}
+
+function e($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+function flash(string $key, ?string $val = null) {
+    if ($val !== null) { $_SESSION['flash'][$key] = $val; return null; }
+    $v = isset($_SESSION['flash'][$key]) ? $_SESSION['flash'][$key] : null;
+    if (array_key_exists($key, $_SESSION['flash'])) { unset($_SESSION['flash'][$key]); }
+    return $v;
+}

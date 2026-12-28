@@ -1,0 +1,28 @@
+{
+  "name": "anon-polls",
+  "title": "Раздел «Анонимные опросы» для baza1",
+  "date": "2026-12-28",
+  "author": "Алиса (АИ)",
+  "based_on": "docs/polls_tz.md v1.1, прототип docs/polls_prototype.html v3",
+  "major_number": "v76 (рекомендация; присвоить по факту интеграции после проверки git log)",
+  "scope": [
+    "polls/polls.php → корень сайта (DocumentRoot)",
+    "polls/admin_polls.php → корень сайта",
+    "polls/src/ → рядом с polls.php (файлы PHP; .htaccess запрещает прямой доступ)",
+    "polls/assets/ → рядом с polls.php",
+    "sql/mysql_migration.sql → применить к базе baza1",
+    "src/config_polls.php создать из src/config.example.php (в git не добавлять)"
+  ],
+  "integration_points": [
+    "Вкладка «Анонимные опросы» в навигации существующей страницы анонимных вопросов (ссылка /polls.php)",
+    "questions_url в config_polls.php — фактический путь страницы анонимных вопросов"
+  ],
+  "smoke": "bash tests/smoke.sh (php -S + SQLite file-режим, конвенция ci_smoke v68); в песочнице ассистента PHP недоступен — прогнать в GitLab CI",
+  "notes": [
+    "Анонимность: poll_voters (hmac логина) отдельно от poll_votes",
+    "CSRF на всех POST, prepared statements, вывод через e()",
+    "Дедлайны в Europe/Krasnoyarsk, сравнение строками",
+    "Импорт: ZipArchive+SimpleXML, без composer; дубль — по нормализованному вопросу",
+    "Экспорт итогов в Excel — следующий этап (v2+)"
+  ]
+}

@@ -1,0 +1,335 @@
+<?php
+/**
+ * HTML-шаблоны раздела «Анонимные опросы». Весь пользовательский вывод — через e().
+ * Стили: assets/polls.css (отдаются через polls.php?page=css), JS: polls.js.
+ */
+
+function poll_self(): string { return (string)poll_cfg('self_url', '/polls.php'); }
+
+function shell(string $title, string $content): string {
+    $css   = e(poll_self()) . '?page=css';
+    $js    = e(poll_self()) . '?page=js';
+    $qUrl  = e((string)poll_cfg('questions_url', '/'));
+    $sUrl  = e(poll_self());
+    return '<!DOCTYPE html><html lang="ru" data-theme="light"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>' . e($title) . ' · База знаний</title>'
+        . '<link rel="stylesheet" href="' . $css . '"></head><body>'
+        . '<header class="ptop"><div class="pwrap">'
+        . '<div class="ptopbar"><div class="pbrand">База знаний<small>Служба стройнадзора</small></div></div>'
+        . '<nav class="ptabs"><a class="ptab" href="' . $qUrl . '">Анонимные вопросы</a>'
+        . '<a class="ptab pactive" href="' . $sUrl . '">Анонимные опросы</a></nav>'
+        . '</div></header>'
+        . '<main class="pwrap pmain">' . $content . '</main>'
+        . '<script src="' . $js . '"></script></body></html>';
+}
+
+/* =============== Список =============== */
+
+function render_list(string $user, array $polls, string $filter, string $sort, string $qs, bool $mine, array $kpi, int $totalVisible): void {
+    $okMsg = flash('ok'); $errMsg = flash('err');
+    $kpiHtml = '<div class="pkpis">'
+        . kpi('📊', (string)$kpi['active'], 'активных опросов')
+        . kpi('🗳️', (string)$kpi['votes'], 'всего голосов')
+        . kpi('✅', (string)$kpi['closed'], 'завершённых')
+        . kpi('🙋', $kpi['mine_voted'] . ' из ' . count($polls), 'ваше участие')
+        . '</div>';
+
+    $seg = '';
+    foreach (['active' => 'Активные', 'closed' => 'Завершённые', 'all' => 'Все'] as $k => $lbl) {
+        $seg .= '<a class="psegbtn' . ($filter === $k ? ' psegon' : '') . '" href="' . e(poll_self()) . '?page=list&amp;filter=' . $k . '">' . $lbl . '</a>';
+    }
+    $toolbar = '<div class="ptoolbar">'
+        . '<form method="get" action="' . e(poll_self()) . '" class="psearchform">'
+        . '<input type="hidden" name="page" value="list"><input type="hidden" name="filter" value="' . e($filter) . '">'
+        . '<input type="text" name="q" class="psearch" placeholder="Поиск по опросам…" value="' . e($qs) . '">'
+        . '<select name="sort" class="psel" onchange="this.form.submit()">'
+        . '<option value="new"' . ($sort === 'new' ? ' selected' : '') . '>Сначала новые</option>'
+        . '<option value="votes"' . ($sort === 'votes' ? ' selected' : '') . '>По числу участников</option>'
+        . '</select>'
+        . '<label class="pcheck"><input type="checkbox" name="mine" value="1"' . ($mine ? ' checked' : '') . '> Мои опросы</label>'
+        . '<button class="pbtn" type="submit">Показать</button>'
+        . '</form>'
+        . '<div class="pspacer"></div>'
+        . '<div class="pseg">' . $seg . '</div>'
+        . '<div class="pactions">'
+        . '<a class="pbtn" href="' . e(poll_self()) . '?page=import">⬇ Импорт из Excel</a>'
+        . (can_create() ? '<a class="pbtn pprimary" href="' . e(poll_self()) . '?page=create">+ Создать опрос</a>' : '')
+        . '</div></div>';
+
+    $cards = '';
+    foreach ($polls as $p) {
+        $cards .= poll_card($p, is_admin($user));
+    }
+    if ($polls === []) { $cards = '<div class="pempty">Опросов по вашему запросу не найдено</div>'; }
+
+    $body = $kpiHtml . $toolbar
+        . ($okMsg !== null ? '<div class="pnote pok">' . e($okMsg) . '</div>' : '')
+        . ($errMsg !== null ? '<div class="pnote perr">' . flash_err_text($errMsg) . '</div>' : '')
+        . '<div class="pgrid">' . $cards . '</div>'
+        . '<div class="pnote2">Всего опросов в разделе: ' . (int)$totalVisible . '. Голосование анонимно: кто как голосовал — нигде не фиксируется.</div>';
+
+    echo shell('Анонимные опросы', $body);
+}
+
+function flash_err_text(string $code): string {
+    return $code === 'already' ? 'Вы уже голосовали в этом опросе.' : $code;
+}
+
+function kpi(string $ic, string $num, string $lbl): string {
+    return '<div class="pkpi"><div class="pkpi-ic">' . $ic . '</div><div><b>' . e($num) . '</b><span>' . e($lbl) . '</span></div></div>';
+}
+
+function poll_card(array $p, bool $admin): string {
+    $pid = (int)$p['id'];
+    $closed = (bool)$p['is_closed'];
+    $opts = get_poll_options($pid, true);
+    $tot = array_sum(array_map('intval', array_column($opts, 'cnt')));
+    $status = $closed
+        ? '<span class="pbadge pclosed">завершён</span>'
+        : '<span class="pbadge pactive">активен</span>';
+    $dlLeft = '';
+    if (!$closed && !empty($p['deadline'])) {
+        $n = days_left((string)$p['deadline']);
+        if ($n !== null && $n <= 3) { $dlLeft = '<span class="pbadge psoon">заканчивается через ' . max(0, $n) . ' дн.</span>'; }
+    }
+    $voted = !empty($p['voted']) ? '<span class="pbadge pvoted">вы уже голосовали</span>' : '';
+    $hiddenTag = $p['hidden'] ? '<span class="pbadge phidden">только по ссылке</span>' : '';
+    $mini = '';
+    if ($tot > 0 && ($closed || $p['show_results'] === 'after_vote')) {
+        $mini = '<div class="pmini">';
+        foreach ($opts as $i => $o) { $mini .= '<div style="width:' . round(100 * (int)$o['cnt'] / $tot, 2) . '%;background:' . poll_color($i) . '"></div>'; }
+        $mini .= '</div>';
+    }
+    $creator = (string)($p['created_by'] ?? '');
+    return '<div class="pcard" onclick="location.href=\'' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '\'">'
+        . '<h3>' . poll_type_ic($p) . '<span>' . e($p['title']) . '</span></h3>'
+        . '<div class="pmeta">' . $status . $dlLeft . $hiddenTag . $voted
+        . '<span>' . (int)($p['voters_n'] ?? 0) . ' проголосовало</span></div>'
+        . $mini
+        . '<div class="pcfoot"><span><span class="pavatar">' . e(initials($creator)) . '</span> '
+        . e($creator !== '' ? $creator : '—') . ($p['imported'] ? ' · импорт Excel' : '') . '</span>'
+        . ($admin ? '<a class="plink" href="' . e(poll_self()) . '?page=admin" onclick="event.stopPropagation()">админка</a>' : '<span class="pmut">открыть →</span>')
+        . '</div></div>';
+}
+
+function poll_type_ic(array $p): string {
+    return $p['poll_type'] === 'single'
+        ? '<span class="ptypeic" title="Один ответ">◉</span>'
+        : '<span class="ptypeic" title="Несколько ответов">☑</span>';
+}
+
+function initials(string $name): string {
+    $parts = preg_split('/\s+/u', trim($name));
+    $s = '';
+    foreach ((array)$parts as $w) { if ($w !== '') { $s .= mb_substr($w, 0, 1); } if (mb_strlen($s) >= 2) { break; } }
+    return mb_strtoupper($s !== '' ? $s : '—');
+}
+
+function poll_color(int $i): string {
+    $pal = ['#2e5d9e', '#3f8f6b', '#c47a3a', '#7a5ba8', '#3a9ab8', '#a83a5b'];
+    return $pal[$i % count($pal)];
+}
+
+/* =============== Страница опроса =============== */
+
+function render_detail(string $user, array $p, array $opts, bool $voted, bool $closed, bool $showResults, int $voters): void {
+    $pid = (int)$p['id'];
+    $okMsg = flash('ok'); $errCode = flash('err'); $errMsg = $errCode !== null ? flash_err_text($errCode) : null;
+
+    $status = $closed ? '<span class="pbadge pclosed">завершён</span>' : '<span class="pbadge pactive">активен</span>';
+    $dlLeft = '';
+    if (!$closed && !empty($p['deadline'])) {
+        $n = days_left((string)$p['deadline']);
+        if ($n !== null && $n <= 3) { $dlLeft = '<span class="pbadge psoon">заканчивается через ' . max(0, $n) . ' дн.</span>'; }
+    }
+    $meta = '<div class="pmeta" style="margin-bottom:14px">' . $status . $dlLeft
+        . ($p['hidden'] ? '<span class="pbadge phidden">только по ссылке</span>' : '')
+        . ($voted ? '<span class="pbadge pvoted">вы уже голосовали</span>' : '') . '</div>';
+
+    $body = '';
+    if (!$voted && !$closed) {
+        $inp = $p['poll_type'] === 'single' ? 'radio' : 'checkbox';
+        $inpName = $p['poll_type'] === 'single' ? 'option_id' : 'option_ids[]';
+        $maxNote = $p['poll_type'] === 'multi' && !empty($p['max_choices'])
+            ? ' (не более ' . (int)$p['max_choices'] . ')' : '';
+        $rows = '';
+        foreach ($opts as $o) {
+            $rows .= '<label class="popt"><input type="' . $inp . '" name="' . $inpName . '" value="' . (int)$o['id'] . '">'
+                . '<span class="plbl">' . e($o['label']) . '</span></label>';
+        }
+        if ($p['allow_other']) {
+            $rows .= '<label class="popt pdashed"><input type="' . $inp . '" name="' . $inpName . '" value="other">'
+                . '<span class="plbl pmut">Другое — вписать свой вариант:</span></label>'
+                . '<div class="potherwrap"><input type="text" name="other_text" maxlength="190" placeholder="Ваш вариант"></div>';
+        }
+        $body = '<form method="post" action="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '" id="pvoteForm"'
+            . (($p['poll_type'] === 'multi' && !empty($p['max_choices'])) ? ' data-max="' . (int)$p['max_choices'] . '"' : '') . '>'
+            . csrf_field()
+            . '<input type="hidden" name="action" value="vote">'
+            . '<input type="hidden" name="poll_id" value="' . $pid . '">'
+            . $rows
+            . '<div style="margin-top:16px"><button class="pbtn pprimary" type="submit">Проголосовать</button>'
+            . '<span class="pmut" style="margin-left:10px;font-size:13px">Голос анонимный, повторное голосование невозможно' . e($maxNote) . '</span></div>'
+            . '</form>';
+    } else {
+        $body = '<p class="pmut">' . ($voted ? 'Вы уже голосовали в этом опросе.' : 'Опрос завершён.') . '</p>';
+    }
+
+    if ($showResults) {
+        $tot = array_sum(array_map('intval', array_column($opts, 'cnt')));
+        $maxV = 0;
+        foreach ($opts as $o) { $maxV = max($maxV, (int)$o['cnt']); }
+        $rows = '';
+        foreach ($opts as $i => $o) {
+            $cnt = (int)$o['cnt'];
+            $pct = $tot > 0 ? (int)round(100 * $cnt / $tot) : 0;
+            $winner = $cnt === $maxV && $cnt > 0;
+            $rows .= '<div class="presult"><div class="pr-top"><span class="pr-l"><span class="pdot" style="background:' . poll_color($i) . '"></span>'
+                . '<span' . ($winner ? ' class="pwinner"' : '') . '>' . e($o['label']) . ($winner ? ' — лидирует' : '') . '</span></span>'
+                . '<span>' . $cnt . ' · ' . $pct . '%</span></div>'
+                . '<div class="pbar"><div style="width:' . $pct . '%;background:' . poll_color($i) . '"></div></div></div>';
+        }
+        $body .= '<hr><h3 class="ph3">Результаты</h3>' . $rows
+            . '<p class="pmut" style="font-size:13px">Участников: ' . (int)$voters . '. '
+            . ($p['poll_type'] === 'multi' ? 'Каждый мог выбрать несколько вариантов. ' : '')
+            . 'Голоса анонимны — кто как голосовал, нигде не фиксируется.</p>';
+    } else {
+        $body .= '<p class="pmut" style="font-size:13px;margin-top:14px">Результаты появятся '
+            . ($p['show_results'] === 'after_close' ? 'после закрытия опроса' : 'после вашего голосования')
+            . '. Уже участвуют: ' . (int)$voters . '.</p>';
+    }
+
+    // Донат: накопительные стопы conic-gradient
+    $donut = '';
+    if ($showResults) {
+        $tot = array_sum(array_map('intval', array_column($opts, 'cnt')));
+        if ($tot > 0) {
+            $stops = []; $acc = 0.0;
+            foreach ($opts as $i => $o) {
+                $end = $acc + 100.0 * (int)$o['cnt'] / $tot;
+                $stops[] = poll_color($i) . ' ' . round($acc, 2) . '% ' . round($end, 2) . '%';
+                $acc = $end;
+            }
+            $stops[] = 'var(--ppanel2) ' . round($acc, 2) . '% 100%';
+            $legend = '';
+            foreach ($opts as $i => $o) {
+                $legend .= '<div><span class="pdot" style="background:' . poll_color($i) . '"></span><span style="flex:1">' . e($o['label']) . '</span><b>' . (int)$o['cnt'] . '</b></div>';
+            }
+            $donut = '<div class="pdonut" style="background:conic-gradient(' . e(implode(',', $stops)) . ')">'
+                . '<div class="pdonut-c"><b>' . (int)$voters . '</b><span>' . ($p['poll_type'] === 'multi' ? 'участников' : 'голосов') . '</span></div></div>'
+                . '<div class="plegend">' . $legend . '</div>';
+        } else {
+            $donut = '<div class="pmut" style="text-align:center;padding:20px 0">Пока нет голосов</div>';
+        }
+    }
+
+    $aside = '<div class="paside"><h4 style="margin:0 0 8px;font-size:14px">Распределение</h4>' . $donut
+        . '<hr class="phr"><div class="paside-info">'
+        . '<div>Тип: ' . e($p['poll_type'] === 'single' ? 'один ответ' : 'несколько ответов') . '</div>'
+        . '<div>Создал: ' . e((string)($p['created_by'] ?? '—')) . '</div>'
+        . '<div>Дедлайн: ' . (fmt_dt($p['deadline']) !== '' ? e(fmt_dt($p['deadline'])) : 'без дедлайна') . '</div>'
+        . '<div>Источник: ' . e($p['imported'] ? 'импорт из Excel' : 'создан на сайте') . '</div></div>'
+        . '<div class="pactions" style="margin-top:14px">'
+        . '<button class="pbtn" type="button" data-copy="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '">🔗 Скопировать ссылку</button>'
+        . (is_admin($user) ? '<a class="pbtn" href="' . e(poll_self()) . '?page=admin">Админка</a>' : '')
+        . '</div></div>';
+
+    $content = '<a class="pbacklink" href="' . e(poll_self()) . '?page=list">← К списку анонимных опросов</a>'
+        . '<div class="pdgrid"><div class="ppanel"><h2 class="ph2">' . e($p['title']) . '</h2>'
+        . ((string)$p['description'] !== '' ? '<p class="pmut">' . e((string)$p['description']) . '</p>' : '')
+        . $meta . $body . '</div>' . $aside . '</div>'
+        . '<div class="pnote2">Прямая ссылка: ' . e(poll_self()) . '?page=poll&id=' . $pid . '</div>';
+
+    $flashes = '';
+    if ($okMsg !== null) { $flashes = '<div class="pnote pok">' . e($okMsg) . '</div>'; }
+    elseif ($errMsg !== null) { $flashes = '<div class="pnote perr">' . e($errMsg) . '</div>'; }
+
+    echo shell($p['title'], $flashes . $content);
+}
+
+/* =============== Создание =============== */
+
+function render_create(string $user, string $errors, array $d): void {
+    $val = function (string $k) use ($d) { return isset($d[$k]) ? e((string)$d[$k]) : ''; };
+    $rows = '';
+    for ($i = 0; $i < 8; $i++) {
+        $v = isset($d['options'][$i]) ? e((string)$d['options'][$i]) : '';
+        $rows .= '<div class="prowopt"><span class="pmut">' . ($i + 1) . '.</span>'
+            . '<input type="text" name="options[]" maxlength="190" value="' . $v . '" placeholder="Вариант ' . ($i + 1) . '">'
+            . ($i >= 2 ? '<button type="button" class="prm" data-rm="1">✕</button>' : '') . '</div>';
+    }
+    $body = '<div class="ppanel pform fade"><h2 class="ph2">Создать опрос</h2>'
+        . ($errors !== '' ? '<div class="pnote perr">' . e($errors) . '</div>' : '')
+        . '<form method="post" action="' . e(poll_self()) . '?page=create">'
+        . csrf_field() . '<input type="hidden" name="action" value="create">'
+        . '<label>Вопрос *</label><input type="text" name="title" maxlength="255" required value="' . $val('title') . '">'
+        . '<label>Описание (необязательно)</label><textarea name="description" maxlength="2000">' . $val('description') . '</textarea>'
+        . '<label>Тип</label><select name="poll_type" id="ppollType"><option value="single">Один ответ</option><option value="multi">Несколько ответов</option></select>'
+        . '<div id="pmaxcW" style="display:none"><label>Максимум выбираемых вариантов (необязательно)</label><input type="text" name="max_choices" inputmode="numeric" value="' . $val('max_choices') . '"></div>'
+        . '<label>Варианты ответа (минимум 2, максимум 12)</label><div id="poptRows">' . $rows . '</div>'
+        . '<button type="button" class="pbtn" data-addopt="1">+ Добавить вариант</button>'
+        . '<div class="pcheck"><input type="checkbox" name="allow_other" value="1"><span>Разрешить участникам добавлять свой вариант («Другое»)</span></div>'
+        . '<label>Дедлайн (необязательно)</label><input type="datetime-local" name="deadline" value="' . $val('deadline') . '">'
+        . '<div class="pcheck"><input type="checkbox" name="hidden" value="1"><span>Скрыть из общего списка (доступен только по прямой ссылке)</span></div>'
+        . '<div class="pcheck"><input type="checkbox" name="show_results" value="after_close"><span>Показывать результаты только после закрытия (иначе — сразу после голосования)</span></div>'
+        . '<div style="margin-top:18px"><button class="pbtn pprimary" type="submit">Опубликовать</button>'
+        . '<a class="pbtn" href="' . e(poll_self()) . '?page=list">Отмена</a></div>'
+        . '</form><p class="pmut" style="font-size:12.5px;margin-top:12px">Часовой пояс: ' . e((string)poll_cfg('timezone', 'Europe/Krasnoyarsk')) . '.</p></div>';
+    echo shell('Создать опрос', $body);
+}
+
+/* =============== Импорт =============== */
+
+function render_import_step1(): void {
+    $body = '<div class="ppanel fade"><h2 class="ph2">Импорт опросов из Excel</h2>'
+        . '<div class="psteps"><div class="pstpon"></div><div></div><div></div></div>'
+        . '<p class="pmut" style="font-size:13.5px">Формат .xlsx или .csv, до 20 опросов и 5 МБ. Один опрос = блок строк: '
+        . 'строка вопроса — столбец A (вопрос), B (тип «один»/«несколько»), C (дедлайн ДД.ММ.ГГГГ), D (первый вариант); '
+        . 'далее варианты — по одному в столбце D. Пустая строка завершает блок. '
+        . '<a href="' . e(poll_self()) . '?page=template">Скачать шаблон .xlsx</a></p>'
+        . '<form method="post" action="' . e(poll_self()) . '?page=import" enctype="multipart/form-data">'
+        . csrf_field() . '<input type="hidden" name="action" value="import_preview">'
+        . '<input type="file" name="file" accept=".xlsx,.csv" required>'
+        . '<div class="pactions"><button class="pbtn pprimary" type="submit">Далее: разбор файла</button>'
+        . '<a class="pbtn" href="' . e(poll_self()) . '?page=list">Отмена</a></div></form>'
+        . '<p class="pmut" style="font-size:12.5px;margin-top:10px">Повторный импорт того же файла дублей не создаст: сверка по нормализованному тексту вопроса.</p></div>';
+    echo shell('Импорт опросов', $body);
+}
+
+function render_import_step2(array $blocks): void {
+    $rowsHtml = '';
+    $errCnt = 0;
+    foreach ($blocks as $b) {
+        if (!empty($b['err'])) { $errCnt++; }
+        $rowsHtml .= '<tr><td>' . e($b['q']) . (empty($b['err']) ? '' : '<div class="perr">⚠ ' . e($b['err']) . '</div>')
+            . '</td><td>' . e($b['type'] === 'multi' ? 'несколько' : 'один') . '</td>'
+            . '<td>' . e($b['dl'] !== '' ? $b['dl'] : '—') . '</td>'
+            . '<td>' . e(implode('; ', $b['opts'])) . '</td></tr>';
+    }
+    $okCnt = count($blocks) - $errCnt;
+    $body = '<div class="ppanel fade"><h2 class="ph2">Предпросмотр</h2>'
+        . '<div class="psteps"><div class="pstpon"></div><div class="pstpon"></div><div></div></div>'
+        . '<table class="pptable"><tr><th>Вопрос</th><th>Тип</th><th>Дедлайн</th><th>Варианты</th></tr>' . $rowsHtml . '</table>'
+        . '<p class="poknote">Распознано опросов: ' . count($blocks) . ', с ошибками: ' . $errCnt . '. Строки с ошибками будут пропущены.</p>'
+        . '<form method="post" action="' . e(poll_self()) . '?page=import">' . csrf_field()
+        . '<input type="hidden" name="action" value="import_commit">'
+        . '<div class="pactions"><button class="pbtn pprimary" type="submit"' . ($okCnt === 0 ? ' disabled' : '') . '>Импортировать (' . $okCnt . ')</button>'
+        . '<a class="pbtn" href="' . e(poll_self()) . '?page=import">Назад</a>'
+        . '<a class="pbtn" href="' . e(poll_self()) . '?page=list">Отмена</a></div></form></div>';
+    echo shell('Импорт опросов — предпросмотр', $body);
+}
+
+function render_import_step3(int $ok, int $skip): void {
+    $body = '<div class="ppanel fade"><h2 class="ph2">Готово</h2>'
+        . '<div class="psteps"><div class="pstpon"></div><div class="pstpon"></div><div class="pstpon"></div></div>'
+        . '<p class="poknote">Импортировано опросов: ' . (int)$ok . '. Пропущено с ошибками: ' . (int)$skip . '.</p>'
+        . '<a class="pbtn pprimary" href="' . e(poll_self()) . '?page=list">К списку опросов</a></div>';
+    echo shell('Импорт опросов — готово', $body);
+}
+
+function render_no_access(): void {
+    http_response_code(403);
+    echo shell('Нет доступа', '<div class="ppanel fade"><h2 class="ph2">Недостаточно прав</h2>'
+        . '<p>Создание и импорт опросов доступно только администраторам. Настройку «кто может создавать» меняет админ в <a href="' . e(poll_self()) . '?page=admin">админке</a>.</p></div>');
+}

@@ -25,3 +25,4 @@ baza-patch-*.zip
 
 # персональные данные импорта графика (скачиваются скриптом с Диска, не в git)
 scripts/data/
+src/config_polls.php

@@ -1,62 +1,95 @@
 <?php
-/**
- * diag_polls.php — веб-диагностика модуля опросов (v76.8). Временный файл, удалить после починки.
- * Открывать в браузере как /diag_polls.php (требуется Kerberos, как и весь сайт).
- * Выводит: функции, уже определённые окружением сайта (автопрепенд config.php), opcache,
- * статус модуля и БД. При запуске сбрасывает кэш opcache. Секреты и пароли не печатает.
- */
+/** v79.1 diag: диагностика 500 на /polls.php. Включается только по прямой ссылке. */
 error_reporting(E_ALL);
 ini_set('display_errors', '1');
-ini_set('display_startup_errors', '1');
+ini_set('html_errors', '0');
 header('Content-Type: text/plain; charset=utf-8');
-echo 'PHP ' . PHP_VERSION . ' (SAPI: ' . php_sapi_name() . ")\n";
-echo 'REMOTE_USER: ' . (isset($_SERVER['REMOTE_USER']) && $_SERVER['REMOTE_USER'] !== '' ? 'есть' : 'пусто') . "\n";
-$pre = get_defined_functions()['user'];
-echo 'site functions: ' . implode(', ', $pre) . "\n";
+echo "=== diag_polls v79.1 ===\n";
+echo "PHP " . PHP_VERSION . "\n";
 
-echo "opcache.enable=" . (ini_get('opcache.enable') !== false ? var_export((bool)ini_get('opcache.enable'), true) : '?') .
-     " validate_timestamps=" . (ini_get('opcache.validate_timestamps') !== false ? var_export((bool)ini_get('opcache.validate_timestamps'), true) : '?') .
-     " revalidate_freq=" . (ini_get('opcache.revalidate_freq') !== false ? var_export(ini_get('opcache.revalidate_freq'), true) : '?') . "\n";
-if (function_exists('opcache_invalidate')) {
-    foreach (['/var/www/html/polls.php', '/var/www/html/src/bootstrap.php', '/var/www/html/src/views.php', '/var/www/html/src/lib_xlsx.php'] as $f) {
-        opcache_invalidate($f, true);
-    }
-    echo "opcache_invalidate: OK\n";
-}
-if (function_exists('opcache_reset')) {
-    echo 'opcache_reset: ' . (opcache_reset() ? 'OK (кэш сброшен)' : 'не удалось') . "\n";
-}
+echo "\n== user functions BEFORE require (автопрепенд config.php) ==\n";
+foreach (get_defined_functions()['user'] as $f) { echo "  " . $f . "\n"; }
 
-register_shutdown_function(function () {
-    $e = error_get_last();
-    if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_COMPILE_ERROR, E_CORE_ERROR], true)) {
-        echo "\nFATAL: " . $e['message'] . ' @ ' . $e['file'] . ':' . $e['line'] . "\n";
-    }
-});
-
+echo "\n== require src/bootstrap.php ==\n";
 try {
     require __DIR__ . '/src/bootstrap.php';
-    echo "bootstrap: OK\n";
-} catch (Throwable $ex) {
-    echo 'bootstrap: FAIL — ' . get_class($ex) . ': ' . $ex->getMessage()
-        . ' @ ' . $ex->getFile() . ':' . $ex->getLine() . "\n";
-    exit;
+    echo "bootstrap OK\n";
+} catch (Throwable $e) {
+    echo "bootstrap FAIL: " . get_class($e) . ": " . $e->getMessage() . " @ " . $e->getFile() . ":" . $e->getLine() . "\n";
 }
-try { require __DIR__ . '/src/views.php'; echo "views.php: OK\n"; }
-catch (Throwable $ex) { echo 'views.php: FAIL — ' . get_class($ex) . ': ' . $ex->getMessage() . ' @ ' . $ex->getFile() . ':' . $ex->getLine() . "\n"; exit; }
-try { require __DIR__ . '/src/lib_xlsx.php'; echo "lib_xlsx.php: OK\n"; }
-catch (Throwable $ex) { echo 'lib_xlsx.php: FAIL — ' . get_class($ex) . ': ' . $ex->getMessage() . ' @ ' . $ex->getFile() . ':' . $ex->getLine() . "\n"; exit; }
+
+$db = null;
+echo "\n== poll_db ==\n";
 try {
-    echo 'tz: ' . poll_tz()->getName() . ', now=' . now_s() . "\n";
-} catch (Throwable $ex) { echo 'tz: FAIL — ' . $ex->getMessage() . "\n"; }
+    $db = poll_db();
+    echo "db OK, driver=" . $db->getAttribute(PDO::ATTR_DRIVER_NAME) . "\n";
+} catch (Throwable $e) {
+    echo "db FAIL: " . get_class($e) . ": " . $e->getMessage() . "\n";
+}
+
+echo "\n== poll_migrate (v78 enum + v79 questions) ==\n";
 try {
-    poll_db();
-    echo "poll_db connect: OK\n";
-} catch (Throwable $ex) { echo 'poll_db connect: FAIL — ' . $ex->getMessage() . "\n"; exit; }
-foreach (['polls', 'poll_options', 'poll_votes', 'poll_voters', 'poll_settings'] as $t) {
+    poll_migrate();
+    echo "migrate OK (см. /var/log/apache2/error.log на строки [polls])\n";
+} catch (Throwable $e) {
+    echo "migrate FAIL: " . get_class($e) . ": " . $e->getMessage() . "\n";
+}
+
+if ($db) {
+    echo "\n== tables poll_% ==\n";
     try {
-        $n = poll_q("SELECT COUNT(*) AS n FROM `" . $t . "`")->fetch();
-        echo 'table ' . $t . ': OK (' . (int)$n['n'] . " строк)\n";
-    } catch (Throwable $ex) { echo 'table ' . $t . ': FAIL — ' . $ex->getMessage() . "\n"; }
+        foreach ($db->query("SHOW TABLES LIKE 'poll_%'") as $r) {
+            echo "  " . array_values($r)[0] . "\n";
+        }
+    } catch (Throwable $e) { echo "SHOW TABLES FAIL: " . $e->getMessage() . "\n"; }
+
+    foreach (['polls', 'poll_questions', 'poll_options', 'poll_votes', 'poll_voters', 'poll_settings'] as $t) {
+        echo "\n== SHOW COLUMNS $t ==\n";
+        try {
+            foreach ($db->query("SHOW COLUMNS FROM `$t`") as $r) {
+                echo "  " . $r['Field'] . " " . $r['Type'] . " null=" . $r['Null'] . " def=" . var_export($r['Default'], true) . "\n";
+            }
+        } catch (Throwable $e) { echo "  FAIL: " . $e->getMessage() . "\n"; }
+    }
+
+    echo "\n== poll_settings rows ==\n";
+    try {
+        foreach ($db->query("SELECT k, LEFT(value, 60) v FROM poll_settings") as $r) {
+            echo "  " . $r['k'] . " = " . $r['v'] . "\n";
+        }
+    } catch (Throwable $e) { echo "FAIL: " . $e->getMessage() . "\n"; }
+
+    echo "\n== test: SELECT COUNT(*) FROM poll_questions ==\n";
+    try {
+        $r = poll_q("SELECT COUNT(*) AS c FROM poll_questions")->fetch();
+        echo "  poll_questions rows = " . $r['c'] . "\n";
+    } catch (Throwable $e) { echo "  FAIL: " . get_class($e) . ": " . $e->getMessage() . "\n"; }
+
+    echo "\n== test: polls rows ==\n";
+    try {
+        foreach (poll_q("SELECT id, title, poll_type, closed, hidden, show_results FROM polls ORDER BY id")->fetchAll() as $r) {
+            echo "  #" . $r['id'] . " [" . $r['poll_type'] . "] closed=" . $r['closed'] . " hidden=" . $r['hidden'] . " sr=" . $r['show_results'] . " — " . mb_substr((string)$r['title'], 0, 60) . "\n";
+        }
+    } catch (Throwable $e) { echo "  FAIL: " . get_class($e) . ": " . $e->getMessage() . "\n"; }
+
+    echo "\n== test: get_card_options(1) (логика карточки списка) ==\n";
+    try {
+        if (function_exists('get_card_options')) {
+            $co = get_card_options(1);
+            echo "  OK: " . json_encode($co, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) . "\n";
+        } else {
+            echo "  SKIP: get_card_options не определена (polls.php не включён в diag — это норма)\n";
+        }
+    } catch (Throwable $e) { echo "  FAIL: " . get_class($e) . ": " . $e->getMessage() . " @ " . $e->getFile() . ":" . $e->getLine() . "\n"; }
+
+    echo "\n== test: poll_pending_surveys (колокольчик) ==\n";
+    try {
+        require_once __DIR__ . '/src/poll-bell.php';
+        $u = function_exists('current_user') ? current_user() : (string)($GLOBALS['currentLogin'] ?? 'test');
+        $items = poll_pending_surveys($u);
+        echo "  OK для '" . $u . "': " . count($items) . " опрос(ов)\n";
+        foreach ($items as $it) { echo "    - #" . $it['id'] . " " . $it['title'] . "\n"; }
+    } catch (Throwable $e) { echo "  FAIL: " . get_class($e) . ": " . $e->getMessage() . "\n"; }
 }
-echo "--- diag done: если все строки OK — /polls.php должен открываться (обновите Ctrl+F5) ---\n";
+
+echo "\n=== end ===\n";

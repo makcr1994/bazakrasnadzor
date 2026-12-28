@@ -63,38 +63,42 @@ function poll_migrate(): void {
     static $done = false;
     if ($done) { return; }
     $done = true;
+    // v79.2: блоки миграций выполняются независимо (v79.1-bug: гуард v78_enum делал return до v79-блока).
+    if (poll_db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') { return; }
+    // v78: расширение enum show_results (+creator)
     try {
-        if (poll_db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') { return; }
         $row = poll_q("SELECT value FROM poll_settings WHERE k = 'v78_enum'")->fetch();
-        if ($row) { return; }
-        poll_q("ALTER TABLE polls MODIFY show_results ENUM('after_vote','after_close','creator') NOT NULL DEFAULT 'after_vote'");
-        poll_q("INSERT INTO poll_settings (k, value) VALUES ('v78_enum', '1')");
-        error_log('[polls] v78: show_results enum extended (creator)');
+        if (!$row) {
+            poll_q("ALTER TABLE polls MODIFY show_results ENUM('after_vote','after_close','creator') NOT NULL DEFAULT 'after_vote'");
+            poll_q("INSERT INTO poll_settings (k, value) VALUES ('v78_enum', '1')");
+            error_log('[polls] v78: show_results enum extended (creator)');
+        }
     } catch (Throwable $ex) {
         error_log('[polls] v78 migrate: ' . $ex->getMessage());
     }
+    // v79: вопросы опроса (poll_questions + question_id)
     try {
-        if (poll_db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') { return; }
         $row = poll_q("SELECT value FROM poll_settings WHERE k = 'v79_questions'")->fetch();
-        if ($row) { return; }
-        poll_q("CREATE TABLE IF NOT EXISTS poll_questions (
-            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            poll_id INT UNSIGNED NOT NULL,
-            title VARCHAR(255) NOT NULL,
-            poll_type ENUM('single','multi') NOT NULL DEFAULT 'single',
-            max_choices INT UNSIGNED NULL,
-            allow_other TINYINT(1) NOT NULL DEFAULT 0,
-            sort_order INT NOT NULL DEFAULT 0,
-            INDEX idx_questions_poll (poll_id, sort_order)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        poll_q("ALTER TABLE poll_options ADD COLUMN question_id INT UNSIGNED NOT NULL DEFAULT 0");
-        poll_q("ALTER TABLE poll_votes ADD COLUMN question_id INT UNSIGNED NOT NULL DEFAULT 0");
-        poll_q("INSERT INTO poll_questions (poll_id, title, poll_type, max_choices, allow_other, sort_order)
-            SELECT id, title, poll_type, max_choices, allow_other, 0 FROM polls");
-        poll_q("UPDATE poll_options o JOIN poll_questions q ON q.poll_id = o.poll_id AND q.sort_order = 0 SET o.question_id = q.id");
-        poll_q("UPDATE poll_votes v JOIN poll_options o ON o.id = v.option_id SET v.question_id = o.question_id");
-        poll_q("INSERT INTO poll_settings (k, value) VALUES ('v79_questions', '1')");
-        error_log('[polls] v79: questions migration done');
+        if (!$row) {
+            poll_q("CREATE TABLE IF NOT EXISTS poll_questions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                poll_id INT UNSIGNED NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                poll_type ENUM('single','multi') NOT NULL DEFAULT 'single',
+                max_choices INT UNSIGNED NULL,
+                allow_other TINYINT(1) NOT NULL DEFAULT 0,
+                sort_order INT NOT NULL DEFAULT 0,
+                INDEX idx_questions_poll (poll_id, sort_order)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            poll_q("ALTER TABLE poll_options ADD COLUMN question_id INT UNSIGNED NOT NULL DEFAULT 0");
+            poll_q("ALTER TABLE poll_votes ADD COLUMN question_id INT UNSIGNED NOT NULL DEFAULT 0");
+            poll_q("INSERT INTO poll_questions (poll_id, title, poll_type, max_choices, allow_other, sort_order)
+                SELECT id, title, poll_type, max_choices, allow_other, 0 FROM polls");
+            poll_q("UPDATE poll_options o JOIN poll_questions q ON q.poll_id = o.poll_id AND q.sort_order = 0 SET o.question_id = q.id");
+            poll_q("UPDATE poll_votes v JOIN poll_options o ON o.id = v.option_id SET v.question_id = o.question_id");
+            poll_q("INSERT INTO poll_settings (k, value) VALUES ('v79_questions', '1')");
+            error_log('[polls] v79: questions migration done');
+        }
     } catch (Throwable $ex) {
         error_log('[polls] v79 migrate: ' . $ex->getMessage());
     }

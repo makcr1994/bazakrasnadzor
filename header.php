@@ -27,16 +27,19 @@ $isAdmin = is_admin();
 ?>
 
 <?php
-// Колокольчик непройденных опросов (v79). Тихо: без модуля/таблиц — просто не показываем.
-$pollBellItems = [];
+// Общие уведомления шапки (v80): единая точка notify_items() из src/notify.php.
+// Разделы добавляют свои пункты провайдерами в src/notify-providers/ — header.php не правится.
+$notifyItems = [];
 if (!empty($GLOBALS['currentLogin'])) {
     try {
-        if (is_file(__DIR__ . '/src/poll-bell.php')) {
-            require_once __DIR__ . '/src/poll-bell.php';
-            $pollBellItems = poll_pending_surveys((string)$GLOBALS['currentLogin']);
+        if (is_file(__DIR__ . '/src/notify.php')) {
+            require_once __DIR__ . '/src/notify.php';
+            $notifyItems = notify_items();
         }
-    } catch (Throwable $e) { $pollBellItems = []; }
+    } catch (Throwable $e) { $notifyItems = []; }
 }
+$notifyBadge = 0;
+foreach ($notifyItems as $ni) { $notifyBadge += max(0, (int)$ni['count']); }
 ?>
 
 <header class="header">
@@ -71,22 +74,21 @@ if (!empty($GLOBALS['currentLogin'])) {
             
             <div class="header-actions">
             
-            <?php if (!empty($pollBellItems)): ?>
+            <?php if (!empty($notifyItems) && $notifyBadge > 0): ?>
             <div class="poll-bell" id="pollBell">
                 <button type="button" class="poll-bell-btn" id="pollBellBtn" aria-haspopup="true" aria-expanded="false"
-                        title="Опросы, в которых вы не участвовали">
+                        title="Ожидает вас">
                     <i class="fas fa-bell"></i>
-                    <span class="poll-bell-badge"><?= count($pollBellItems) ?></span>
+                    <span class="poll-bell-badge"><?= $notifyBadge ?></span>
                 </button>
                 <div class="poll-bell-list" id="pollBellList">
-                    <div class="poll-bell-head">Опросы, в которых вы не участвовали</div>
-                    <?php foreach ($pollBellItems as $pb): ?>
-                    <a href="/polls.php?page=poll&amp;id=<?= (int)$pb['id'] ?>">
-                        <i class="fas fa-poll"></i>
-                        <?= htmlspecialchars($pb['title'], ENT_QUOTES, 'UTF-8') ?>
+                    <div class="poll-bell-head">Ожидает вас</div>
+                    <?php foreach ($notifyItems as $ni): ?>
+                    <a href="<?= htmlspecialchars($ni['url'], ENT_QUOTES, 'UTF-8') ?>">
+                        <i class="fas <?= htmlspecialchars($ni['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                        <?= htmlspecialchars($ni['label'], ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php endforeach; ?>
-                    <a href="/polls.php"><i class="fas fa-th-list"></i> Все опросы</a>
                 </div>
             </div>
             <?php endif; ?>

@@ -40,13 +40,19 @@
       var max = parseInt(voteForm.getAttribute('data-max') || '0', 10);
       var submit = voteForm.querySelector('button[type=submit]');
       var refresh = function () {
-        var boxes = voteForm.querySelectorAll('input[type=checkbox]');
-        var checked = 0;
-        Array.prototype.forEach.call(boxes, function (b) { if (b.checked && b.value !== 'other') { checked++; } });
-        Array.prototype.forEach.call(boxes, function (b) {
-          if (!b.checked && b.value !== 'other') { b.disabled = max > 0 && checked >= max; }
+        var inputs = voteForm.querySelectorAll('input[type=checkbox], input[type=radio]');
+        var normalChecked = 0, anyChecked = 0;
+        Array.prototype.forEach.call(inputs, function (b) {
+          if (!b.checked) { return; }
+          anyChecked++;
+          if (b.value !== 'other') { normalChecked++; }
         });
-        if (submit) { submit.disabled = checked === 0; }
+        Array.prototype.forEach.call(inputs, function (b) {
+          if (b.type === 'checkbox' && !b.checked && b.value !== 'other') {
+            b.disabled = max > 0 && normalChecked >= max;
+          }
+        });
+        if (submit) { submit.disabled = anyChecked === 0; }
       };
       voteForm.addEventListener('change', refresh);
       refresh();

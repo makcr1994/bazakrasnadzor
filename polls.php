@@ -5,6 +5,7 @@
  */
 
 require __DIR__ . '/src/bootstrap.php';
+poll_migrate();
 require __DIR__ . '/src/views.php';
 require __DIR__ . '/src/lib_xlsx.php';
 
@@ -101,15 +102,53 @@ function handle_poll(string $user): void {
     $p = get_poll($id);
     if (!$p) { http_response_code(404); exit('Опрос не найден.'); }
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') { cast_vote($user, $p); /* cast_vote делает redirect/exit */ }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $act = (string)($_POST['action'] ?? 'vote');
+        if ($act === 'close') { poll_close_delete($user, $p, 'close'); }
+        if ($act === 'delete') { poll_close_delete($user, $p, 'delete'); }
+        cast_vote($user, $p); /* cast_vote делает redirect/exit */
+    }
 
     $lh = login_hash($user);
     $voted = (bool)poll_q("SELECT 1 FROM poll_voters WHERE poll_id = :pid AND login_hash = :h", [':pid' => $id, ':h' => $lh])->fetch();
     $closed = poll_is_closed($p);
-    $showResults = $p['show_results'] === 'after_vote' ? ($voted || $closed) : $closed;
+    // Видимость результатов: создатель и админ видят всегда; иначе — по настройке опроса.
+    $isOwner = (string)($p['created_by'] ?? '') === $user;
+    $isAdmin = poll_is_admin($user);
+    $sr = (string)$p['show_results'];
+    if ($sr === 'creator') { $showResults = $isOwner || $isAdmin; }
+    elseif ($sr === 'after_vote') { $showResults = $voted || $closed || $isOwner || $isAdmin; }
+    else { $showResults = $closed || $isOwner || $isAdmin; }
     $opts = get_poll_options($id, $showResults);
     $voters = (int)poll_q("SELECT COUNT(*) c FROM poll_voters WHERE poll_id = :pid", [':pid' => $id])->fetch()['c'];
     render_detail($user, $p, $opts, $voted, $closed, $showResults, $voters);
+}
+
+/* Завершить досрочно / удалить опрос: создатель или админ */
+function poll_close_delete(string $user, array $p, string $mode): void {
+    $id = (int)$p['id'];
+    $base = '?page=poll&id=' . $id;
+    $isOwner = (string)($p['created_by'] ?? '') === $user;
+    if (!$isOwner && !poll_is_admin($user)) { http_response_code(403); exit('Нет прав на это действие.'); }
+    if ($mode === 'close') {
+        poll_q("UPDATE polls SET closed = 1 WHERE id = :id", [':id' => $id]);
+        flash('ok', 'Опрос завершён досрочно.');
+        redirect_self($base);
+    }
+    poll_db()->beginTransaction();
+    try {
+        poll_q("DELETE FROM poll_votes WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM poll_voters WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM poll_options WHERE poll_id = :id", [':id' => $id]);
+        poll_q("DELETE FROM polls WHERE id = :id", [':id' => $id]);
+        poll_db()->commit();
+    } catch (Exception $ex) {
+        poll_db()->rollBack();
+        flash('err', 'Не удалось удалить опрос.');
+        redirect_self($base);
+    }
+    flash('ok', 'Опрос удалён.');
+    redirect_self('?page=list');
 }
 
 function redirect_self(string $qs): void {
@@ -194,7 +233,8 @@ function handle_create(string $user): void {
         }
         $allowOther = !empty($_POST['allow_other']);
         $hidden = !empty($_POST['hidden']);
-        $results = ($_POST['show_results'] ?? 'after_vote') === 'after_close' ? 'after_close' : 'after_vote';
+        $rIn = (string)($_POST['show_results'] ?? 'after_vote');
+        $results = in_array($rIn, ['after_vote', 'after_close', 'creator'], true) ? $rIn : 'after_vote';
         $deadline = parse_dt_local((string)($_POST['deadline'] ?? ''));
 
         $errors = [];

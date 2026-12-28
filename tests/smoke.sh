@@ -131,5 +131,44 @@ N=$(sqlite3 tests/var/polls.sqlite "SELECT closed FROM polls WHERE id=1")
 [ "$N" = "1" ] || fail "close не применился (closed=$N)"
 ok "admin close"
 
+
+echo "--- 12. JS: кнопка «Проголосовать» учитывает radio (single-опрос) ---"
+R=$(curl -s -b "$J" "$B1/polls.php?page=js")
+echo "$R" | grep -q "input\\[type=checkbox\\], input\\[type=radio\\]" || fail 'JS не считает radio — кнопка остаётся disabled'
+ok "js radio fix"
+
+echo "--- 13. результаты «только создателю» + завершить досрочно + удалить со страницы опроса ---"
+R=$(curl -s -c "$JA" -b "$JA" "$B2/polls.php?page=create")
+TOK2=$(echo "$R" | sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' | head -1)
+[ -n "$TOK2" ] || fail 'нет csrf на форме создания (шаг 13)'
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JA" \
+  --data-urlencode "csrf=$TOK2" --data-urlencode "action=create" \
+  --data-urlencode "title=Результаты только создателю" \
+  --data-urlencode "poll_type=single" \
+  --data-urlencode "options[]=Да" --data-urlencode "options[]=Нет" \
+  --data-urlencode "show_results=creator" \
+  --data-urlencode "deadline=" \
+  "$B2/polls.php?page=create")
+PID=$(echo "$LOC" | sed -n 's/.*id=\([0-9]*\)$/\1/p')
+[ -n "$PID" ] || fail "не найден id нового опроса: $LOC"
+R=$(curl -s -b "$J" "$B1/polls.php?page=poll&id=$PID")
+echo "$R" | grep -q 'только создателю' || fail 'не-создателю не показан статус «только создателю»'
+echo "$R" | grep -q 'Результаты появятся' && fail 'не-создатель видит результаты (не должен)'
+R=$(curl -s -b "$JA" "$B2/polls.php?page=poll&id=$PID")
+echo "$R" | grep -q 'Результаты' || fail 'создатель не видит результаты'
+echo "$R" | grep -q 'Завершить досрочно' || fail 'нет кнопки «Завершить досрочно»'
+TOK3=$(echo "$R" | sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' | head -1)
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JA" --data-urlencode "csrf=$TOK3" \
+  --data-urlencode "action=close" --data-urlencode "poll_id=$PID" "$B2/polls.php?page=poll&id=$PID")
+N=$(sqlite3 tests/var/polls.sqlite "SELECT closed FROM polls WHERE id=$PID")
+[ "$N" = "1" ] || fail "close не применился (closed=$N)"
+R=$(curl -s -b "$J" "$B1/polls.php?page=poll&id=$PID")
+echo "$R" | grep -q 'ph3">Результаты' && fail 'после close результаты видны не-создателю'
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JA" --data-urlencode "csrf=$TOK3" \
+  --data-urlencode "action=delete" --data-urlencode "poll_id=$PID" "$B2/polls.php?page=poll&id=$PID")
+N=$(sqlite3 tests/var/polls.sqlite "SELECT COUNT(*) FROM polls WHERE id=$PID")
+[ "$N" = "0" ] || fail "delete не сработал (строк=$N)"
+ok "creator close/delete"
+
 echo ""
 echo "SMOKE OK"

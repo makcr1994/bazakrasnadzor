@@ -161,6 +161,8 @@ function poll_color(int $i): string {
 function render_detail(string $user, array $p, array $opts, bool $voted, bool $closed, bool $showResults, int $voters): void {
     $pid = (int)$p['id'];
     $okMsg = flash('ok'); $errCode = flash('err'); $errMsg = $errCode !== null ? flash_err_text($errCode) : null;
+    $isOwner = (string)($p['created_by'] ?? '') === $user;
+    $isAdmin = poll_is_admin($user);
 
     $status = $closed ? '<span class="pbadge pclosed">завершён</span>' : '<span class="pbadge pactive">активен</span>';
     $dlLeft = '';
@@ -220,9 +222,10 @@ function render_detail(string $user, array $p, array $opts, bool $voted, bool $c
             . ($p['poll_type'] === 'multi' ? 'Каждый мог выбрать несколько вариантов. ' : '')
             . 'Голоса анонимны — кто как голосовал, нигде не фиксируется.</p>';
     } else {
-        $body .= '<p class="pmut" style="font-size:13px;margin-top:14px">Результаты появятся '
-            . ($p['show_results'] === 'after_close' ? 'после закрытия опроса' : 'после вашего голосования')
-            . '. Уже участвуют: ' . (int)$voters . '.</p>';
+        $body .= '<p class="pmut" style="font-size:13px;margin-top:14px">'
+            . ($p['show_results'] === 'creator' ? 'Результаты видны только создателю опроса и администраторам.' : 'Результаты появятся '
+            . ($p['show_results'] === 'after_close' ? 'после закрытия опроса' : 'после вашего голосования') . '.')
+            . ' Уже участвуют: ' . (int)$voters . '.</p>';
     }
 
     // Донат: накопительные стопы conic-gradient
@@ -254,9 +257,20 @@ function render_detail(string $user, array $p, array $opts, bool $voted, bool $c
         . '<div>Тип: ' . e($p['poll_type'] === 'single' ? 'один ответ' : 'несколько ответов') . '</div>'
         . '<div>Создал: ' . e(creator_label((string)($p['created_by'] ?? ''))) . '</div>'
         . '<div>Дедлайн: ' . (fmt_dt($p['deadline']) !== '' ? e(fmt_dt($p['deadline'])) : 'без дедлайна') . '</div>'
-        . '<div>Источник: ' . e($p['imported'] ? 'импорт из Excel' : 'создан на сайте') . '</div></div>'
+        . '<div>Источник: ' . e($p['imported'] ? 'импорт из Excel' : 'создан на сайте') . '</div>'
+        . '<div>Результаты: ' . e($p['show_results'] === 'creator' ? 'только создателю' : ($p['show_results'] === 'after_close' ? 'всем после завершения' : 'всем после голосования')) . '</div></div>'
         . '<div class="pactions" style="margin-top:14px">'
         . '<button class="pbtn" type="button" data-copy="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '">🔗 Скопировать ссылку</button>'
+        . (($isOwner || $isAdmin) && !$closed
+            ? '<form method="post" action="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '" style="display:inline">'
+              . csrf_field() . '<input type="hidden" name="action" value="close"><input type="hidden" name="poll_id" value="' . $pid . '">'
+              . '<button class="pbtn" type="submit">Завершить досрочно</button></form>'
+            : '')
+        . ($isOwner || $isAdmin
+            ? '<form method="post" action="' . e(poll_self()) . '?page=poll&amp;id=' . $pid . '" style="display:inline" data-confirm="Удалить опрос безвозвратно? Вместе с ним удалятся все голоса.">'
+              . csrf_field() . '<input type="hidden" name="action" value="delete"><input type="hidden" name="poll_id" value="' . $pid . '">'
+              . '<button class="pbtn" type="submit">Удалить опрос</button></form>'
+            : '')
         . (poll_is_admin($user) ? '<a class="pbtn" href="' . e(poll_self()) . '?page=admin">Админка</a>' : '')
         . '</div></div>';
 
@@ -297,7 +311,11 @@ function render_create(string $user, string $errors, array $d): void {
         . '<div class="pcheck"><input type="checkbox" name="allow_other" value="1"><span>Разрешить участникам добавлять свой вариант («Другое»)</span></div>'
         . '<label>Дедлайн (необязательно)</label><input type="datetime-local" name="deadline" value="' . $val('deadline') . '">'
         . '<div class="pcheck"><input type="checkbox" name="hidden" value="1"><span>Скрыть из общего списка (доступен только по прямой ссылке)</span></div>'
-        . '<div class="pcheck"><input type="checkbox" name="show_results" value="after_close"><span>Показывать результаты только после закрытия (иначе — сразу после голосования)</span></div>'
+        . '<label>Кому видны результаты</label><select name="show_results">'
+        . '<option value="after_vote"' . ((isset($d['show_results']) && (string)$d['show_results'] === 'after_vote') || !isset($d['show_results']) ? ' selected' : '') . '>Всем — после голосования участника</option>'
+        . '<option value="after_close"' . (isset($d['show_results']) && (string)$d['show_results'] === 'after_close' ? ' selected' : '') . '>Всем — только после завершения опроса</option>'
+        . '<option value="creator"' . (isset($d['show_results']) && (string)$d['show_results'] === 'creator' ? ' selected' : '') . '>Только мне (создателю)</option>'
+        . '</select>'
         . '<div style="margin-top:18px"><button class="pbtn pprimary" type="submit">Опубликовать</button>'
         . '<a class="pbtn" href="' . e(poll_self()) . '?page=list">Отмена</a></div>'
         . '</form><p class="pmut" style="font-size:12.5px;margin-top:12px">Часовой пояс: ' . e((string)poll_cfg('timezone', 'Europe/Krasnoyarsk')) . '.</p></div>';

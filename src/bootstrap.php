@@ -59,6 +59,22 @@ function poll_q(string $sql, array $params = []): PDOStatement {
 }
 
 /** Нормализация логина: trim, нижний регистр, «user@REALM» → «user» (как у сайта). */
+function poll_migrate(): void {
+    static $done = false;
+    if ($done) { return; }
+    $done = true;
+    try {
+        if (poll_db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') { return; }
+        $row = poll_q("SELECT value FROM poll_settings WHERE k = 'v78_enum'")->fetch();
+        if ($row) { return; }
+        poll_q("ALTER TABLE polls MODIFY show_results ENUM('after_vote','after_close','creator') NOT NULL DEFAULT 'after_vote'");
+        poll_q("INSERT INTO poll_settings (k, value) VALUES ('v78_enum', '1')");
+        error_log('[polls] v78: show_results enum extended (creator)');
+    } catch (Throwable $ex) {
+        error_log('[polls] v78 migrate: ' . $ex->getMessage());
+    }
+}
+
 function poll_norm_login(string $s): string {
     $s = trim($s);
     $at = strpos($s, '@');

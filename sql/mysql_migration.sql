@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS polls (
   poll_type ENUM('single','multi') NOT NULL DEFAULT 'single',
   max_choices INT UNSIGNED NULL,
   allow_other TINYINT(1) NOT NULL DEFAULT 0,
-  show_results ENUM('after_vote','after_close') NOT NULL DEFAULT 'after_vote',
+  show_results ENUM('after_vote','after_close','creator') NOT NULL DEFAULT 'after_vote',
   hidden TINYINT(1) NOT NULL DEFAULT 0,
   deadline DATETIME NULL,
   closed TINYINT(1) NOT NULL DEFAULT 0,

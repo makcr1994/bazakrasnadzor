@@ -163,6 +163,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['faq_id'])) {
     .qa-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
     .qa-answered { background: #e8f6ec; color: #20713a; }
     .qa-pending { background: #fdeec8; color: #8a5a00; }
+    .qa-tabs { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+    .qa-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 1px solid #c9d4e0; background: #fff; border-radius: 999px; font-size: .85rem; color: #3a4a5a; text-decoration: none; }
+    .qa-tabs a.is-active { background: #2e6fd0; border-color: #2e6fd0; color: #fff; }
+    .qa-tabs a:hover:not(.is-active) { background: #f0f4fa; }
   </style>
 </head>
 
@@ -188,6 +192,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['faq_id'])) {
           Отвечать может любой сотрудник — ФИО подставляется автоматически из справочника.
         </p>
       </div>
+
+      <!-- Вкладки раздела (v76.2): Анонимные вопросы | Анонимные опросы -->
+      <nav class="qa-tabs">
+        <a class="is-active" href="/announcements.php"><i class="fas fa-comment-dots"></i> Анонимные вопросы</a>
+        <a href="/polls.php"><i class="fas fa-poll"></i> Анонимные опросы</a>
+      </nav>
 
       <!-- Кнопка "Задать вопрос" -->
       <div class="btn-center">

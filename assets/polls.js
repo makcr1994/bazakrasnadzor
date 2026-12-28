@@ -82,7 +82,9 @@
     function bindCreateForm() {
         var box = $sel('#pqs');
         if (!box) return;
-        box.addEventListener('click', function (e) {
+        // v79.3: слушаем всю форму — кнопка «+ Добавить вопрос» лежит вне #pqs.
+        var host = $sel('#pcreateForm') || box;
+        host.addEventListener('click', function (e) {
             var t = e.target;
             if (t.closest('[data-addq]')) { addQuestion(); return; }
             if (t.closest('[data-addopt]')) { addOptionRow(t.closest('.qcreate')); return; }
@@ -91,7 +93,7 @@
             var rmq = t.closest('[data-rmq]');
             if (rmq) { removeQuestion(rmq); return; }
         });
-        box.addEventListener('change', function (e) {
+        host.addEventListener('change', function (e) {
             if (e.target.hasAttribute('data-qtype')) { syncType(e.target.closest('.qcreate')); }
         });
         renumber();

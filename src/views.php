@@ -9,8 +9,8 @@ function poll_self(): string { return (string)poll_cfg('self_url', '/polls.php')
 function shell(string $title, string $content): string {
     $qUrl = e((string)poll_cfg('questions_url', '/announcements.php'));
     $sUrl = e(poll_self());
-    $css  = e(poll_self()) . '?page=css';
-    $js   = e(poll_self()) . '?page=js';
+    $css  = e(poll_self()) . '?page=css&v=793';
+    $js   = e(poll_self()) . '?page=js&v=793';
 
     // Каркас сайта: head_end.php (шрифты, FontAwesome, css/style_new.css),
     // header.php (общая шапка с меню и переключателем темы), footer.php.

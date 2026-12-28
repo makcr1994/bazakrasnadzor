@@ -1,7 +1,12 @@
 <?php
 /**
  * Модуль «Анонимные опросы» — bootstrap: сессия, БД, CSRF, права, время.
- * Конвенции baza1: PHP 7.3, без composer, prepared statements, Asia/Krasnoyarsk (fallback-safe).
+ * Конвенции baza1: PHP 7.3, без composer, prepared statements.
+ *
+ * v77: интеграция с сайтом. На проде config.php автопрепендится, поэтому:
+ *  - сессия: secure_session_start() сайта (fallback — собственная, для смоука);
+ *  - логин: $currentLogin сайта (fallback — REMOTE_USER, затем смоук-переменная);
+ *  - админы: $ADMIN_LOGINS сайта (fallback — ключ admins конфига модуля).
  */
 
 if (!defined('POLLS_BOOTSTRAP')) {
@@ -16,9 +21,13 @@ if (!defined('POLLS_BOOTSTRAP')) {
     if (!is_array($POLLS_CFG)) { http_response_code(500); exit('Ошибка конфигурации модуля опросов.'); }
 
     if (session_status() === PHP_SESSION_NONE) {
-        session_name($POLLS_CFG['session_name'] ?: 'BZSESSID');
-        session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
-        @session_start();
+        if (function_exists('secure_session_start')) {
+            secure_session_start(); // прод: общая сессия сайта (config.php уже подключён автопрепендом)
+        } else {
+            session_name($POLLS_CFG['session_name'] ?: 'BZSESSID');
+            session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+            @session_start();
+        }
     }
 }
 
@@ -49,8 +58,21 @@ function poll_q(string $sql, array $params = []): PDOStatement {
     return $st;
 }
 
+/** Нормализация логина: trim, нижний регистр, «user@REALM» → «user» (как у сайта). */
+function poll_norm_login(string $s): string {
+    $s = trim($s);
+    $at = strpos($s, '@');
+    if ($at !== false) { $s = substr($s, 0, $at); }
+    return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+}
+
+/** Текущий пользователь: логин сайта ($currentLogin) → REMOTE_USER → смоук. */
 function current_user(): string {
-    $u = isset($_SERVER['REMOTE_USER']) ? (string)$_SERVER['REMOTE_USER'] : '';
+    global $currentLogin;
+    $u = isset($currentLogin) && is_string($currentLogin) ? poll_norm_login($currentLogin) : '';
+    if ($u === '') {
+        $u = isset($_SERVER['REMOTE_USER']) ? poll_norm_login((string)$_SERVER['REMOTE_USER']) : '';
+    }
     if ($u === '') {
         $envUser = getenv('POLLS_SMOKE_USER');
         if ($envUser !== false && $envUser !== '') { return (string)$envUser; }
@@ -63,6 +85,26 @@ function require_user(): string {
     $u = current_user();
     if ($u === '') { header('Location: ' . poll_cfg('login_url', '/')); exit; }
     return $u;
+}
+
+/** Полное имя текущего пользователя сайта (для подписи создателя), если доступно. */
+function site_full_name(): string {
+    global $currentUser;
+    if (isset($currentUser) && is_array($currentUser)) {
+        $n = (string)($currentUser['full_name'] ?? '');
+        return trim($n);
+    }
+    return '';
+}
+
+/** Отображение создателя: ФИО, если это текущий пользователь сайта, иначе сохранённое значение. */
+function creator_label(string $saved): string {
+    if (trim($saved) === '') { return '—'; }
+    if (poll_norm_login($saved) === poll_norm_login(current_user())) {
+        $fn = site_full_name();
+        if ($fn !== '') { return $fn; }
+    }
+    return $saved;
 }
 
 /** Хеш логина для poll_voters (соль из config.secret). Сам логин в БД не попадает. */
@@ -80,9 +122,21 @@ function csrf_check(): void {
     if ($t === '' || !hash_equals(poll_csrf_token(), $t)) { http_response_code(403); exit('CSRF-проверка не пройдена.'); }
 }
 
+/** Администратор модуля: приоритет — список $ADMIN_LOGINS сайта, fallback — конфиг модуля. */
 function poll_is_admin(string $user = ''): bool {
-    $u = $user !== '' ? $user : current_user();
-    return in_array($u, (array)poll_cfg('admins', []), true);
+    $u = $user !== '' ? poll_norm_login($user) : current_user();
+    if ($u === '') { return false; }
+    global $ADMIN_LOGINS;
+    if (is_array($ADMIN_LOGINS) && $ADMIN_LOGINS !== []) {
+        foreach ($ADMIN_LOGINS as $a) {
+            if (poll_norm_login((string)$a) === $u) { return true; }
+        }
+        return false;
+    }
+    foreach ((array)poll_cfg('admins', []) as $a) {
+        if (poll_norm_login((string)$a) === $u) { return true; }
+    }
+    return false;
 }
 
 function creator_mode(): string {

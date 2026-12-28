@@ -47,7 +47,7 @@ $rows = poll_q("SELECT p.id, p.title, p.hidden, p.closed, p.deadline, p.created_
 $tr = '';
 foreach ($rows as $r) {
     $tr .= '<tr><td>' . e($r['title']) . ($r['hidden'] ? ' <span class="pbadge phidden">по ссылке</span>' : '')
-        . '</td><td>' . e((string)$r['created_by']) . '</td><td>' . e(fmt_dt($r['created_at'])) . '</td>'
+        . '</td><td>' . e(creator_label((string)$r['created_by'])) . '</td><td>' . e(fmt_dt($r['created_at'])) . '</td>'
         . '<td>' . e($r['deadline'] ? fmt_dt($r['deadline']) : '—') . '</td>'
         . '<td style="text-align:end">' . (int)$r['voters'] . ' / ' . (int)$r['opts'] . '</td>'
         . '<td>' . ($r['closed'] ? '<span class="pbadge pclosed">закрыт</span>' : '<span class="pbadge pactive">активен</span>') . '</td>'

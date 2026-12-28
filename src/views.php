@@ -7,20 +7,45 @@
 function poll_self(): string { return (string)poll_cfg('self_url', '/polls.php'); }
 
 function shell(string $title, string $content): string {
-    $css   = e(poll_self()) . '?page=css';
-    $js    = e(poll_self()) . '?page=js';
-    $qUrl  = e((string)poll_cfg('questions_url', '/'));
-    $sUrl  = e(poll_self());
-    return '<!DOCTYPE html><html lang="ru" data-theme="light"><head><meta charset="utf-8">'
+    $qUrl = e((string)poll_cfg('questions_url', '/announcements.php'));
+    $sUrl = e(poll_self());
+    $css  = e(poll_self()) . '?page=css';
+    $js   = e(poll_self()) . '?page=js';
+
+    // Каркас сайта: head_end.php (шрифты, FontAwesome, css/style_new.css),
+    // header.php (общая шапка с меню и переключателем темы), footer.php.
+    // В смоук-режиме файлов сайта нет — каркас просто не подключается.
+    $headExtra = '';
+    if (is_file(__DIR__ . '/../head_end.php')) {
+        ob_start(); include __DIR__ . '/../head_end.php'; $headExtra = ob_get_clean();
+    }
+    $headerHtml = '';
+    if (is_file(__DIR__ . '/../header.php')) {
+        ob_start(); include __DIR__ . '/../header.php'; $headerHtml = ob_get_clean();
+    }
+    $footerHtml = '';
+    if (is_file(__DIR__ . '/../footer.php')) {
+        ob_start(); include __DIR__ . '/../footer.php'; $footerHtml = ob_get_clean();
+    }
+
+    return '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . e($title) . ' · База знаний</title>'
+        . '<title>' . e($title) . ' | База знаний</title>'
+        . $headExtra
         . '<link rel="stylesheet" href="' . $css . '"></head><body>'
-        . '<header class="ptop"><div class="pwrap">'
-        . '<div class="ptopbar"><div class="pbrand">База знаний<small>Служба стройнадзора</small></div></div>'
-        . '<nav class="ptabs"><a class="ptab" href="' . $qUrl . '">Анонимные вопросы</a>'
-        . '<a class="ptab pactive" href="' . $sUrl . '">Анонимные опросы</a></nav>'
-        . '</div></header>'
-        . '<main class="pwrap pmain">' . $content . '</main>'
+        . '<div class="noise"></div><div class="glow-orb orb-1"></div><div class="glow-orb orb-2"></div>'
+        . $headerHtml
+        . '<main><div class="container">'
+        . '<div class="hero polls-hero">'
+        . '<div class="hero-tag"><i class="fas fa-poll" aria-hidden="true"></i> анонимные опросы</div>'
+        . '<h1 class="hero-title">Анонимные <span class="hero-accent">опросы</span></h1>'
+        . '<p class="hero-desc">Голосования коллектива. Результаты показываются только в агрегированном виде — кто как голосовал, нигде не фиксируется.</p>'
+        . '</div>'
+        . '<nav class="qa-tabs"><a href="' . $qUrl . '"><i class="fas fa-comment-dots" aria-hidden="true"></i> Анонимные вопросы</a>'
+        . '<a class="is-active" href="' . $sUrl . '"><i class="fas fa-poll" aria-hidden="true"></i> Анонимные опросы</a></nav>'
+        . $content
+        . '</div></main>'
+        . $footerHtml
         . '<script src="' . $js . '"></script></body></html>';
 }
 
@@ -107,8 +132,8 @@ function poll_card(array $p, bool $admin): string {
         . '<div class="pmeta">' . $status . $dlLeft . $hiddenTag . $voted
         . '<span>' . (int)($p['voters_n'] ?? 0) . ' проголосовало</span></div>'
         . $mini
-        . '<div class="pcfoot"><span><span class="pavatar">' . e(initials($creator)) . '</span> '
-        . e($creator !== '' ? $creator : '—') . ($p['imported'] ? ' · импорт Excel' : '') . '</span>'
+        . '<div class="pcfoot"><span><span class="pavatar">' . e(initials(creator_label($creator))) . '</span> '
+        . e(creator_label($creator)) . ($p['imported'] ? ' · импорт Excel' : '') . '</span>'
         . ($admin ? '<a class="plink" href="' . e(poll_self()) . '?page=admin" onclick="event.stopPropagation()">админка</a>' : '<span class="pmut">открыть →</span>')
         . '</div></div>';
 }
@@ -227,7 +252,7 @@ function render_detail(string $user, array $p, array $opts, bool $voted, bool $c
     $aside = '<div class="paside"><h4 style="margin:0 0 8px;font-size:14px">Распределение</h4>' . $donut
         . '<hr class="phr"><div class="paside-info">'
         . '<div>Тип: ' . e($p['poll_type'] === 'single' ? 'один ответ' : 'несколько ответов') . '</div>'
-        . '<div>Создал: ' . e((string)($p['created_by'] ?? '—')) . '</div>'
+        . '<div>Создал: ' . e(creator_label((string)($p['created_by'] ?? ''))) . '</div>'
         . '<div>Дедлайн: ' . (fmt_dt($p['deadline']) !== '' ? e(fmt_dt($p['deadline'])) : 'без дедлайна') . '</div>'
         . '<div>Источник: ' . e($p['imported'] ? 'импорт из Excel' : 'создан на сайте') . '</div></div>'
         . '<div class="pactions" style="margin-top:14px">'

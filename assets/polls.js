@@ -1,4 +1,4 @@
-/* Анонимные опросы — интерактив (v79: опрос из нескольких вопросов) */
+/* Анонимные опросы — интерактив (v79: опрос из нескольких вопросов; v79.4: имена полей динамических вариантов и вопросов) */
 (function () {
     'use strict';
 
@@ -26,10 +26,12 @@
         var rows = $sel('.poptRows', q);
         if (!rows) return;
         if ($all('.prowopt', rows).length >= 12) return;
+        var qi = q.getAttribute('data-qi');
+        if (!qi) { qi = '0'; }
         var div = document.createElement('div');
         div.className = 'prowopt';
         div.innerHTML = '<span class="pmut">' + ($all('.prowopt', rows).length + 1) + '.</span>'
-            + '<input type="text" maxlength="190" placeholder="Вариант">'
+            + '<input type="text" name="q[' + qi + '][opts][]" maxlength="190" placeholder="Вариант">'
             + '<button type="button" class="prm" data-rm="1">✕</button>';
         rows.appendChild(div);
         renumber();
@@ -40,13 +42,15 @@
         if (qs.length >= 10) return;
         var div = document.createElement('div');
         div.className = 'pquestion qcreate';
+        div.setAttribute('data-qi', String(qs.length));
+        var N = qs.length;
         div.innerHTML = '<div class="pq-head"><span class="pq-num">Вопрос ' + (qs.length + 1) + '</span>'
             + '<button type="button" class="pqrm" data-rmq="1" title="Удалить вопрос">✕</button></div>'
-            + '<input type="text" class="pq-title-input" maxlength="255" placeholder="Текст вопроса">'
-            + '<div class="pq-row"><select class="psel" data-qtype="1">'
+            + '<input type="text" class="pq-title-input" name="q[' + N + '][title]" maxlength="255" placeholder="Текст вопроса">'
+            + '<div class="pq-row"><select class="psel" name="q[' + N + '][type]" data-qtype="1">'
             + '<option value="single">Один ответ</option><option value="multi">Несколько ответов</option></select>'
-            + '<input type="text" class="pmaxc-input" maxlength="2" inputmode="numeric" placeholder="Лимит (напр. 2)" style="display:none">'
-            + '<label class="pcheck"><input type="checkbox" value="1"> <span>Добавить «Другое»</span></label></div>'
+            + '<input type="text" class="pmaxc-input" name="q[' + N + '][maxc]" maxlength="2" inputmode="numeric" placeholder="Лимит (напр. 2)" style="display:none">'
+            + '<label class="pcheck"><input type="checkbox" name="q[' + N + '][allow_other]" value="1"> <span>Добавить «Другое»</span></label></div>'
             + '<div class="poptRows"></div>'
             + '<button type="button" class="pbtn pbtn-sm" data-addopt="1">+ Добавить вариант</button>';
         var box = $sel('#pqs');
